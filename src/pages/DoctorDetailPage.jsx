@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   bookAppointment,
+  getAppointmentsByDoctor,
   getDoctorById,
   getDoctorQuota,
   getDoctorSchedules,
@@ -9,6 +10,7 @@ import {
 } from "../api/hmsApi";
 import { useAuth } from "../context/useAuth";
 import { getTodayLocal } from "../utils/date";
+import { countBookedAppointments } from "../utils/quota";
 
 export const DoctorDetailPage = () => {
   const { doctorId } = useParams();
@@ -57,7 +59,7 @@ export const DoctorDetailPage = () => {
     };
   }, [doctorId, user]);
 
-  // Fetch daily allowed quota whenever doctorId or selectedDate changes
+  // Fetch daily allowed quota and active bookings whenever doctorId or selectedDate changes
   useEffect(() => {
     if (!user || !selectedDate) return;
 
@@ -65,9 +67,18 @@ export const DoctorDetailPage = () => {
 
     const fetchQuota = async () => {
       try {
-        const res = await getDoctorQuota(doctorId, selectedDate);
+        const [quotaRes, apptRes] = await Promise.all([
+          getDoctorQuota(doctorId, selectedDate),
+          getAppointmentsByDoctor(doctorId),
+        ]);
         if (!cancelled) {
-          setQuota(res.data);
+          const allowed = quotaRes.data;
+          const booked = countBookedAppointments(
+            apptRes.data,
+            doctorId,
+            selectedDate
+          );
+          setQuota({ allowed, remaining: Math.max(0, allowed - booked) });
         }
       } catch {
         if (!cancelled) {
@@ -106,8 +117,17 @@ export const DoctorDetailPage = () => {
       );
       setReason("");
 
-      const updatedQuota = await getDoctorQuota(doctorId, selectedDate);
-      setQuota(updatedQuota.data);
+      const [updatedQuotaRes, updatedApptRes] = await Promise.all([
+        getDoctorQuota(doctorId, selectedDate),
+        getAppointmentsByDoctor(doctorId),
+      ]);
+      const allowed = updatedQuotaRes.data;
+      const booked = countBookedAppointments(
+        updatedApptRes.data,
+        doctorId,
+        selectedDate
+      );
+      setQuota({ allowed, remaining: Math.max(0, allowed - booked) });
     } catch (err) {
       setError(err.response?.data?.error || "Could not book appointment");
     } finally {
@@ -125,7 +145,8 @@ export const DoctorDetailPage = () => {
     );
   }
 
-  const isUnavailable = quota === 0;
+  const isUnavailable = quota !== null && quota.allowed === 0;
+  const isFull = quota !== null && quota.allowed > 0 && quota.remaining === 0;
 
   return (
     <div className="page">
@@ -235,12 +256,18 @@ export const DoctorDetailPage = () => {
                   {quota !== null && (
                     <div
                       className={
-                        isUnavailable ? "quota-note quota-note-empty" : "quota-note"
+                        isUnavailable || isFull
+                          ? "quota-note quota-note-empty"
+                          : "quota-note"
                       }
                     >
-                      <span>Daily Token Quota</span>
+                      <span>Remaining Tokens</span>
                       <strong>
-                        {isUnavailable ? "Unavailable" : quota}
+                        {isUnavailable
+                          ? "Unavailable"
+                          : isFull
+                          ? `0 / ${quota.allowed} (Full)`
+                          : `${quota.remaining} / ${quota.allowed}`}
                       </strong>
                     </div>
                   )}
@@ -260,12 +287,14 @@ export const DoctorDetailPage = () => {
                   <button
                     type="submit"
                     className="btn btn-primary btn-block"
-                    disabled={submitting || isUnavailable}
+                    disabled={submitting || isUnavailable || isFull}
                   >
                     {submitting
                       ? "Booking..."
                       : isUnavailable
                       ? "Doctor Unavailable"
+                      : isFull
+                      ? "No Tokens Left"
                       : "Book Appointment"}
                   </button>
                 </form>

@@ -58,8 +58,6 @@ export const getPatientByUserId = (userId) => api.get(`/patients/by-user/${userI
 export const getAllUsers = () => api.get("/users");
 export const createUser = (username, email, password, role) =>
   api.post("/users", null, { params: { username, email, password, role } });
-export const addUserRole = (userId, role) =>
-  api.put(`/users/${userId}/roles`, null, { params: { role } });
 export const deactivateUser = (userId) =>
   api.put(`/users/${userId}/deactivate`);
 

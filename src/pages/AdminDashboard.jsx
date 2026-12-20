@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   addSpecialization,
-  addUserRole,
   bookAppointment,
   cancelAppointment,
   createDoctor,
@@ -18,6 +17,7 @@ import {
 import { ScheduleManager } from "../components/ScheduleManager";
 import { useAuth } from "../context/useAuth";
 import { formatStatus, getTodayLocal } from "../utils/date";
+import { countBookedAppointments } from "../utils/quota";
 
 const EMPTY_DOCTOR_FORM = {
   username: "",
@@ -59,10 +59,9 @@ export const AdminDashboard = () => {
   const [doctorForm, setDoctorForm] = useState(EMPTY_DOCTOR_FORM);
   const [submittingDoc, setSubmittingDoc] = useState(false);
 
-  // Create User & Role management state
+  // Create User state
   const [userForm, setUserForm] = useState(EMPTY_USER_FORM);
   const [submittingUser, setSubmittingUser] = useState(false);
-  const [selectedRoles, setSelectedRoles] = useState({});
   const [busyUserId, setBusyUserId] = useState(null);
 
   // Admin book appointment for patient state
@@ -70,7 +69,7 @@ export const AdminDashboard = () => {
   const [bookDoctorId, setBookDoctorId] = useState("");
   const [bookDate, setBookDate] = useState(today);
   const [bookReason, setBookReason] = useState("");
-  const [quota, setQuota] = useState(null);
+  const [allowedQuota, setAllowedQuota] = useState(null);
   const [booking, setBooking] = useState(false);
 
   // Admin appointment modify state
@@ -136,7 +135,7 @@ export const AdminDashboard = () => {
     };
   }, [fetchAllAdminData]);
 
-  // Load daily quota when admin picks doctor & date in booking form
+  // Load daily allowed quota when admin picks doctor & date in booking form
   useEffect(() => {
     if (activeTab !== "appointments" || !bookDoctorId || !bookDate) {
       return;
@@ -148,11 +147,11 @@ export const AdminDashboard = () => {
       try {
         const res = await getDoctorQuota(bookDoctorId, bookDate);
         if (!cancelled) {
-          setQuota(res.data);
+          setAllowedQuota(res.data);
         }
       } catch {
         if (!cancelled) {
-          setQuota(null);
+          setAllowedQuota(null);
         }
       }
     };
@@ -243,23 +242,6 @@ export const AdminDashboard = () => {
     }
   };
 
-  const handleAddRole = async (userId) => {
-    const role = selectedRoles[userId] || "ADMIN";
-    setError("");
-    setMessage("");
-    setBusyUserId(userId);
-
-    try {
-      await addUserRole(userId, role);
-      setMessage(`Role ${role} added to user #${userId}.`);
-      await refreshData();
-    } catch (err) {
-      setError(err.response?.data?.error || "Could not add role");
-    } finally {
-      setBusyUserId(null);
-    }
-  };
-
   const handleDeactivateUser = async (targetUser) => {
     if (!window.confirm(`Deactivate account "${targetUser.username}"?`)) {
       return;
@@ -300,7 +282,7 @@ export const AdminDashboard = () => {
       setBookReason("");
       setBookPatientId("");
       setBookDoctorId("");
-      setQuota(null);
+      setAllowedQuota(null);
       await refreshData();
     } catch (err) {
       setError(err.response?.data?.error || "Could not book appointment");
@@ -356,7 +338,19 @@ export const AdminDashboard = () => {
     }
   };
 
-  const isUnavailable = Boolean(bookDoctorId) && quota === 0;
+  const bookedCount = countBookedAppointments(
+    appointments,
+    bookDoctorId,
+    bookDate
+  );
+  const remainingQuota =
+    allowedQuota === null ? null : Math.max(0, allowedQuota - bookedCount);
+  const isUnavailable = Boolean(bookDoctorId) && allowedQuota === 0;
+  const isFull =
+    Boolean(bookDoctorId) &&
+    allowedQuota !== null &&
+    allowedQuota > 0 &&
+    remainingQuota === 0;
 
   return (
     <div className="page">
@@ -840,40 +834,18 @@ export const AdminDashboard = () => {
                             </span>
                           </td>
                           <td>
-                            <div className="action-row">
-                              <select
-                                className="select-sm"
-                                value={selectedRoles[u.userId] || "ADMIN"}
-                                onChange={(e) =>
-                                  setSelectedRoles((prev) => ({
-                                    ...prev,
-                                    [u.userId]: e.target.value,
-                                  }))
-                                }
-                              >
-                                <option value="ADMIN">ADMIN</option>
-                                <option value="DOCTOR">DOCTOR</option>
-                                <option value="PATIENT">PATIENT</option>
-                              </select>
+                            {isActive && !isSelf ? (
                               <button
                                 type="button"
-                                className="btn btn-secondary btn-sm"
+                                className="btn btn-danger-outline btn-sm"
                                 disabled={isBusy}
-                                onClick={() => handleAddRole(u.userId)}
+                                onClick={() => handleDeactivateUser(u)}
                               >
-                                Add Role
+                                Deactivate
                               </button>
-                              {isActive && !isSelf && (
-                                <button
-                                  type="button"
-                                  className="btn btn-danger-outline btn-sm"
-                                  disabled={isBusy}
-                                  onClick={() => handleDeactivateUser(u)}
-                                >
-                                  Deactivate
-                                </button>
-                              )}
-                            </div>
+                            ) : (
+                              <span className="muted-dash">—</span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -914,7 +886,7 @@ export const AdminDashboard = () => {
                     value={bookDoctorId}
                     onChange={(e) => {
                       setBookDoctorId(e.target.value);
-                      setQuota(null);
+                      setAllowedQuota(null);
                     }}
                     required
                   >
@@ -949,17 +921,23 @@ export const AdminDashboard = () => {
                   />
                 </div>
 
-                {bookDoctorId && quota !== null && (
+                {bookDoctorId && allowedQuota !== null && (
                   <div className="form-grid-full">
                     <div
                       className={
-                        isUnavailable
+                        isUnavailable || isFull
                           ? "quota-note quota-note-empty"
                           : "quota-note"
                       }
                     >
-                      <span>Daily Token Quota for selected date</span>
-                      <strong>{isUnavailable ? "Unavailable" : quota}</strong>
+                      <span>Remaining Tokens for selected date</span>
+                      <strong>
+                        {isUnavailable
+                          ? "Unavailable"
+                          : isFull
+                          ? `0 / ${allowedQuota} (Full)`
+                          : `${remainingQuota} / ${allowedQuota}`}
+                      </strong>
                     </div>
                   </div>
                 )}
@@ -968,12 +946,14 @@ export const AdminDashboard = () => {
                   <button
                     type="submit"
                     className="btn btn-primary"
-                    disabled={booking || isUnavailable}
+                    disabled={booking || isUnavailable || isFull}
                   >
                     {booking
                       ? "Booking..."
                       : isUnavailable
                       ? "Doctor Unavailable"
+                      : isFull
+                      ? "No Tokens Left"
                       : "Book Appointment"}
                   </button>
                 </div>

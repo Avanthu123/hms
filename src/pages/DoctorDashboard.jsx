@@ -6,10 +6,11 @@ import {
 } from "../api/hmsApi";
 import { ScheduleManager } from "../components/ScheduleManager";
 import { useAuth } from "../context/useAuth";
-import { formatStatus } from "../utils/date";
+import { formatStatus, getTodayLocal } from "../utils/date";
 
 export const DoctorDashboard = () => {
   const { user } = useAuth();
+  const today = getTodayLocal();
 
   const [doctor, setDoctor] = useState(null);
   const [appointments, setAppointments] = useState([]);
@@ -103,39 +104,63 @@ export const DoctorDashboard = () => {
     }
 
     if (appt.status === "CONFIRMED") {
+      const isToday = appt.appointmentDate === today;
+      const dateNote =
+        appt.appointmentDate > today
+          ? `Available on ${appt.appointmentDate}`
+          : "Past date";
+
       return (
-        <div className="action-row">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={isBusy}
-            onClick={() => handleStatusChange(appt.appointmentId, "IN_PROGRESS")}
-          >
-            Start
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={isBusy}
-            onClick={() => handleStatusChange(appt.appointmentId, "COMPLETED")}
-          >
-            Complete
-          </button>
+        <div>
+          <div className="action-row">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={isBusy || !isToday}
+              onClick={() =>
+                handleStatusChange(appt.appointmentId, "IN_PROGRESS")
+              }
+            >
+              Start
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={isBusy || !isToday}
+              onClick={() =>
+                handleStatusChange(appt.appointmentId, "COMPLETED")
+              }
+            >
+              Complete
+            </button>
+          </div>
+          {!isToday && <p className="small-note">{dateNote}</p>}
         </div>
       );
     }
 
     if (appt.status === "IN_PROGRESS") {
+      const isToday = appt.appointmentDate === today;
+      const dateNote =
+        appt.appointmentDate > today
+          ? `Available on ${appt.appointmentDate}`
+          : "Past date";
+
       return (
-        <div className="action-row">
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={isBusy}
-            onClick={() => handleStatusChange(appt.appointmentId, "COMPLETED")}
-          >
-            Complete
-          </button>
+        <div>
+          <div className="action-row">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={isBusy || !isToday}
+              onClick={() =>
+                handleStatusChange(appt.appointmentId, "COMPLETED")
+              }
+            >
+              Complete
+            </button>
+          </div>
+          {!isToday && <p className="small-note">{dateNote}</p>}
         </div>
       );
     }

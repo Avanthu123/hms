@@ -4,6 +4,7 @@ import {
   bookAppointment,
   cancelAppointment,
   getAllDoctors,
+  getAppointmentsByDoctor,
   getAppointmentsByPatient,
   getDoctorQuota,
   getPatientByUserId,
@@ -11,6 +12,7 @@ import {
 } from "../api/hmsApi";
 import { useAuth } from "../context/useAuth";
 import { formatStatus, getTodayLocal } from "../utils/date";
+import { countBookedAppointments } from "../utils/quota";
 
 export const PatientDashboard = () => {
   const { user } = useAuth();
@@ -82,7 +84,7 @@ export const PatientDashboard = () => {
     };
   }, [fetchPatientAppointments, user.userId]);
 
-  // Load daily quota whenever doctor or date changes in the booking form
+  // Load remaining quota whenever doctor or date changes in the booking form
   useEffect(() => {
     if (!showBookForm || !bookDoctorId || !bookDate) {
       return;
@@ -92,9 +94,18 @@ export const PatientDashboard = () => {
 
     const loadQuota = async () => {
       try {
-        const res = await getDoctorQuota(bookDoctorId, bookDate);
+        const [quotaRes, apptRes] = await Promise.all([
+          getDoctorQuota(bookDoctorId, bookDate),
+          getAppointmentsByDoctor(bookDoctorId),
+        ]);
         if (!cancelled) {
-          setQuota(res.data);
+          const allowed = quotaRes.data;
+          const booked = countBookedAppointments(
+            apptRes.data,
+            bookDoctorId,
+            bookDate
+          );
+          setQuota({ allowed, remaining: Math.max(0, allowed - booked) });
         }
       } catch {
         if (!cancelled) {
@@ -197,7 +208,13 @@ export const PatientDashboard = () => {
     }
   };
 
-  const isUnavailable = Boolean(bookDoctorId) && quota === 0;
+  const isUnavailable =
+    Boolean(bookDoctorId) && quota !== null && quota.allowed === 0;
+  const isFull =
+    Boolean(bookDoctorId) &&
+    quota !== null &&
+    quota.allowed > 0 &&
+    quota.remaining === 0;
 
   return (
     <div className="page">
@@ -282,11 +299,19 @@ export const PatientDashboard = () => {
               <div className="form-grid-full">
                 <div
                   className={
-                    isUnavailable ? "quota-note quota-note-empty" : "quota-note"
+                    isUnavailable || isFull
+                      ? "quota-note quota-note-empty"
+                      : "quota-note"
                   }
                 >
-                  <span>Daily Token Quota for selected date</span>
-                  <strong>{isUnavailable ? "Unavailable" : quota}</strong>
+                  <span>Remaining Tokens for selected date</span>
+                  <strong>
+                    {isUnavailable
+                      ? "Unavailable"
+                      : isFull
+                      ? `0 / ${quota.allowed} (Full)`
+                      : `${quota.remaining} / ${quota.allowed}`}
+                  </strong>
                 </div>
               </div>
             )}
@@ -307,12 +332,14 @@ export const PatientDashboard = () => {
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={booking || isUnavailable}
+                disabled={booking || isUnavailable || isFull}
               >
                 {booking
                   ? "Booking..."
                   : isUnavailable
                   ? "Doctor Unavailable"
+                  : isFull
+                  ? "No Tokens Left"
                   : "Confirm Booking"}
               </button>
             </div>
