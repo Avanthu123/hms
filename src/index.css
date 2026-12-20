@@ -1,0 +1,106 @@
+:root {
+  /* White & sea-greenish blue palette */
+  --bg: #f4f8f8;
+  --surface: #ffffff;
+  --surface-subtle: #f8fbfb;
+  --surface-tint: #e8f3f3;
+
+  --border: #d8e5e6;
+  --border-strong: #b9ced0;
+
+  --ink: #173033;
+  --ink-secondary: #4a666a;
+  --ink-muted: #6c8588;
+
+  --primary: #146c78;
+  --primary-hover: #0f5660;
+  --primary-soft: #e6f2f3;
+  --primary-ring: rgba(20, 108, 120, 0.16);
+
+  /* Calm clinical status tones */
+  --success-text: #15624c;
+  --success-bg: #e7f4ef;
+  --success-border: #b8ded0;
+
+  --warning-text: #85560e;
+  --warning-bg: #fdf5e4;
+  --warning-border: #ecd5a6;
+
+  --info-text: #245473;
+  --info-bg: #e9f2f7;
+  --info-border: #bdd4e3;
+
+  --danger-text: #993030;
+  --danger-bg: #fceeee;
+  --danger-border: #e9c3c3;
+
+  --radius-sm: 5px;
+  --radius: 8px;
+  --radius-lg: 10px;
+
+  --shadow-xs: 0 1px 2px rgba(23, 48, 51, 0.04);
+  --shadow-sm: 0 2px 6px rgba(23, 48, 51, 0.05);
+
+  --font-sans: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  background-color: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dd,
+ul {
+  margin: 0;
+}
+
+a {
+  color: var(--primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+#root {
+  min-height: 100svh;
+}

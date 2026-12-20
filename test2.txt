@@ -1,0 +1,2982 @@
+====================================================================
+FILE: config/CorsConfig.java  (main/java/com/virtusa/config/CorsConfig.java)
+====================================================================
+
+package com.virtusa.config;
+
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration
+public class CorsConfig implements WebMvcConfigurer {
+
+    @Override
+    public void addCorsMappings(CorsRegistry registry) {
+        registry.addMapping("/api/**")
+                .allowedOrigins("http://localhost:5173", "http://localhost:3000")
+                .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+                .allowedHeaders("*")
+                .allowCredentials(true);
+    }
+}
+
+====================================================================
+FILE: config/DataSeeder.java  (main/java/com/virtusa/config/DataSeeder.java)
+====================================================================
+
+package com.virtusa.config;
+
+import com.virtusa.model.enums.Role;
+import com.virtusa.repository.UserRepository;
+import com.virtusa.service.UserService;
+import org.springframework.boot.CommandLineRunner;
+import org.springframework.stereotype.Component;
+
+@Component
+public class DataSeeder implements CommandLineRunner {
+
+    private final UserRepository userRepository;
+    private final UserService userService;
+
+    public DataSeeder(UserRepository userRepository, UserService userService) {
+        this.userRepository = userRepository;
+        this.userService = userService;
+    }
+
+    @Override
+    public void run(String... args) {
+        if (!userRepository.existsByUsername("admin")) {
+            userService.registerUser("admin", "admin@hms.com", "admin123", Role.ADMIN);
+            System.out.println("Default admin created: admin / admin123");
+        }
+    }
+}
+
+====================================================================
+FILE: config/SecurityConfig.java  (main/java/com/virtusa/config/SecurityConfig.java)
+====================================================================
+
+package com.virtusa.config;
+
+import com.virtusa.security.JwtAuthenticationFilter;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+@Configuration
+public class SecurityConfig {
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    private final JwtAuthenticationFilter jwtFilter;
+
+    public SecurityConfig(JwtAuthenticationFilter jwtFilter) {
+        this.jwtFilter = jwtFilter;
+    }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+                .cors(Customizer.withDefaults())
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                )
+                .authorizeHttpRequests(auth -> auth
+                        // Public endpoints (login, registration, browsing doctors/specializations)
+                        .requestMatchers("/api/auth/**").permitAll()
+                        .requestMatchers("/actuator/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/doctors/**", "/api/specializations/**").permitAll()
+                        // Admin-only endpoints
+                        .requestMatchers("/api/users/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/specializations/**", "/api/doctors/**").hasRole("ADMIN")
+                        // Everything else requires a valid JWT token
+                        .anyRequest().authenticated()
+                )
+                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+}
+
+====================================================================
+FILE: controller/AppointmentController.java  (main/java/com/virtusa/controller/AppointmentController.java)
+====================================================================
+
+package com.virtusa.controller;
+
+import com.virtusa.dto.AppointmentRequest;
+import com.virtusa.model.Appointment;
+import com.virtusa.model.enums.AppointmentStatus;
+import com.virtusa.service.AppointmentService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/appointments")
+public class AppointmentController {
+
+    private final AppointmentService appointmentService;
+
+    public AppointmentController(AppointmentService appointmentService) {
+        this.appointmentService = appointmentService;
+    }
+
+    @GetMapping
+    public List<Appointment> getAllAppointments() {
+        return appointmentService.getAllAppointments();
+    }
+
+    @GetMapping("/doctor/{doctorId}")
+    public List<Appointment> getByDoctor(@PathVariable Long doctorId) {
+        return appointmentService.getAppointmentsByDoctorId(doctorId);
+    }
+
+    @GetMapping("/patient/{patientId}")
+    public List<Appointment> getByPatient(@PathVariable Long patientId) {
+        return appointmentService.getAppointmentsByPatientId(patientId);
+    }
+
+    @GetMapping("/doctor/{doctorId}/quota")
+    public int getAllowedAppointments(
+            @PathVariable Long doctorId,
+            @RequestParam LocalDate date) {
+        return appointmentService.getAllowedAppointments(doctorId, date);
+    }
+
+    @PostMapping
+    public ResponseEntity<Appointment> bookAppointment(@RequestBody AppointmentRequest request) {
+        Appointment appointment = appointmentService.bookAppointment(
+                request.getPatientId(),
+                request.getDoctorId(),
+                request.getBookedByUserId(),
+                request.getAppointmentDate(),
+                request.getReason()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(appointment);
+    }
+
+    @PutMapping("/{appointmentId}/reschedule")
+    public Appointment reschedule(
+            @PathVariable Long appointmentId,
+            @RequestParam LocalDate newDate) {
+        return appointmentService.rescheduleAppointment(appointmentId, newDate);
+    }
+
+    @PutMapping("/{appointmentId}/cancel")
+    public Appointment cancel(
+            @PathVariable Long appointmentId,
+            @RequestParam String reason) {
+        return appointmentService.cancelAppointment(appointmentId, reason);
+    }
+
+    @PutMapping("/{appointmentId}/status")
+    public Appointment updateStatus(
+            @PathVariable Long appointmentId,
+            @RequestParam Long doctorId,
+            @RequestParam AppointmentStatus status) {
+        return appointmentService.updateAppointmentStatus(appointmentId, doctorId, status);
+    }
+}
+
+====================================================================
+FILE: controller/AuthController.java  (main/java/com/virtusa/controller/AuthController.java)
+====================================================================
+
+package com.virtusa.controller;
+
+import com.virtusa.dto.AuthResponse;
+import com.virtusa.dto.LoginRequest;
+import com.virtusa.dto.PatientRegistrationRequest;
+import com.virtusa.model.PatientProfile;
+import com.virtusa.model.User;
+import com.virtusa.security.JwtUtil;
+import com.virtusa.service.PatientService;
+import com.virtusa.service.UserService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/auth")
+public class AuthController {
+
+    private final UserService userService;
+    private final PatientService patientService;
+    private final JwtUtil jwtUtil;
+
+    public AuthController(UserService userService,
+                          PatientService patientService,
+                          JwtUtil jwtUtil) {
+        this.userService = userService;
+        this.patientService = patientService;
+        this.jwtUtil = jwtUtil;
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<AuthResponse> login(@RequestBody LoginRequest request) {
+        User user = userService.authenticate(request.getUsername(), request.getPassword());
+        String token = jwtUtil.generateToken(user);
+
+        AuthResponse response = new AuthResponse(
+                token,
+                user.getUserId(),
+                user.getUsername(),
+                user.getEmail(),
+                user.getRoles()
+        );
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/register-patient")
+    public ResponseEntity<PatientProfile> registerPatient(@RequestBody PatientRegistrationRequest request) {
+        PatientProfile patient = patientService.selfRegisterPatient(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(patient);
+    }
+}
+
+====================================================================
+FILE: controller/BillingController.java  (main/java/com/virtusa/controller/BillingController.java)
+====================================================================
+
+package com.virtusa.controller;
+
+import com.virtusa.dto.BillRequest;
+import com.virtusa.model.Bill;
+import com.virtusa.service.BillingService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/bills")
+public class BillingController {
+
+    private final BillingService billingService;
+
+    public BillingController(BillingService billingService) {
+        this.billingService = billingService;
+    }
+
+    @GetMapping
+    public List<Bill> getAllBills() {
+        return billingService.getAllBills();
+    }
+
+    @GetMapping("/{billId}")
+    public Bill getBillById(@PathVariable Long billId) {
+        return billingService.getBillById(billId);
+    }
+
+    @GetMapping("/patient/{patientId}")
+    public List<Bill> getBillsForPatient(@PathVariable Long patientId) {
+        return billingService.getBillsForPatient(patientId);
+    }
+
+    @PostMapping
+    public ResponseEntity<Bill> generateBill(@RequestBody BillRequest request) {
+        Bill bill = billingService.generateBill(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(bill);
+    }
+
+    @PutMapping("/{billId}/issue")
+    public Bill issueBill(@PathVariable Long billId) {
+        return billingService.issueBill(billId);
+    }
+
+    @PutMapping("/{billId}/void")
+    public Bill voidBill(@PathVariable Long billId) {
+        return billingService.voidBill(billId);
+    }
+}
+
+====================================================================
+FILE: controller/DoctorController.java  (main/java/com/virtusa/controller/DoctorController.java)
+====================================================================
+
+package com.virtusa.controller;
+
+import com.virtusa.dto.DoctorRequest;
+import com.virtusa.model.DoctorProfile;
+import com.virtusa.service.DoctorService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/doctors")
+public class DoctorController {
+
+    private final DoctorService doctorService;
+
+    public DoctorController(DoctorService doctorService) {
+        this.doctorService = doctorService;
+    }
+
+    @GetMapping
+    public List<DoctorProfile> getAllDoctors() {
+        return doctorService.getAllDoctors();
+    }
+
+    @GetMapping("/{doctorId}")
+    public DoctorProfile getDoctorById(@PathVariable Long doctorId) {
+        return doctorService.getDoctorById(doctorId);
+    }
+
+    @GetMapping("/by-user/{userId}")
+    public DoctorProfile getDoctorByUserId(@PathVariable Long userId) {
+        return doctorService.getDoctorByUserId(userId);
+    }
+
+    @PostMapping
+    public ResponseEntity<DoctorProfile> registerDoctor(@RequestBody DoctorRequest request) {
+        DoctorProfile doctor = doctorService.registerDoctor(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(doctor);
+    }
+}
+
+====================================================================
+FILE: controller/PatientController.java  (main/java/com/virtusa/controller/PatientController.java)
+====================================================================
+
+package com.virtusa.controller;
+
+import com.virtusa.model.PatientProfile;
+import com.virtusa.service.PatientService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/patients")
+public class PatientController {
+
+    private final PatientService patientService;
+
+    public PatientController(PatientService patientService) {
+        this.patientService = patientService;
+    }
+
+    @GetMapping
+    public List<PatientProfile> getAllPatients() {
+        return patientService.getAllPatients();
+    }
+
+    @GetMapping("/{patientId}")
+    public PatientProfile getPatientById(@PathVariable Long patientId) {
+        return patientService.getPatientById(patientId);
+    }
+
+    @GetMapping("/by-user/{userId}")
+    public PatientProfile getPatientByUserId(@PathVariable Long userId) {
+        return patientService.getPatientByUserId(userId);
+    }
+
+    @PostMapping
+    public ResponseEntity<PatientProfile> registerPatient(@RequestBody PatientProfile patient) {
+        PatientProfile saved = patientService.registerPatient(patient);
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+}
+
+====================================================================
+FILE: controller/PaymentController.java  (main/java/com/virtusa/controller/PaymentController.java)
+====================================================================
+
+package com.virtusa.controller;
+
+import com.virtusa.dto.PaymentRequest;
+import com.virtusa.model.Payment;
+import com.virtusa.service.PaymentService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/payments")
+public class PaymentController {
+
+    private final PaymentService paymentService;
+
+    public PaymentController(PaymentService paymentService) {
+        this.paymentService = paymentService;
+    }
+
+    @PostMapping
+    public ResponseEntity<Payment> recordPayment(@RequestBody PaymentRequest request) {
+        Payment payment = paymentService.recordPayment(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(payment);
+    }
+
+    @GetMapping("/bill/{billId}")
+    public List<Payment> getPaymentsForBill(@PathVariable Long billId) {
+        return paymentService.getPaymentsForBill(billId);
+    }
+
+    @GetMapping("/bill/{billId}/total-paid")
+    public BigDecimal getTotalPaid(@PathVariable Long billId) {
+        return paymentService.getTotalPaid(billId);
+    }
+
+    @GetMapping("/bill/{billId}/outstanding")
+    public BigDecimal getOutstandingAmount(@PathVariable Long billId) {
+        return paymentService.getOutstandingAmount(billId);
+    }
+}
+
+====================================================================
+FILE: controller/ScheduleController.java  (main/java/com/virtusa/controller/ScheduleController.java)
+====================================================================
+
+package com.virtusa.controller;
+
+import com.virtusa.model.DoctorSchedule;
+import com.virtusa.model.ScheduleException;
+import com.virtusa.service.ScheduleService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/schedules")
+public class ScheduleController {
+
+    private final ScheduleService scheduleService;
+
+    public ScheduleController(ScheduleService scheduleService) {
+        this.scheduleService = scheduleService;
+    }
+
+    @GetMapping("/doctor/{doctorId}")
+    public List<DoctorSchedule> getSchedulesByDoctor(@PathVariable Long doctorId) {
+        return scheduleService.getSchedulesByDoctorId(doctorId);
+    }
+
+    @PostMapping("/doctor/{doctorId}")
+    public ResponseEntity<DoctorSchedule> addSchedule(
+            @PathVariable Long doctorId,
+            @RequestBody DoctorSchedule schedule) {
+        DoctorSchedule saved = scheduleService.addSchedule(doctorId, schedule);
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+
+    @PutMapping("/{scheduleId}/deactivate")
+    public ResponseEntity<Void> deactivateSchedule(
+            @PathVariable Long scheduleId,
+            @RequestParam Long doctorId) {
+        scheduleService.deactivateSchedule(scheduleId, doctorId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/doctor/{doctorId}/exceptions")
+    public List<ScheduleException> getExceptionsByDoctor(@PathVariable Long doctorId) {
+        return scheduleService.getExceptionsByDoctorId(doctorId);
+    }
+
+    @PostMapping("/doctor/{doctorId}/exceptions")
+    public ResponseEntity<ScheduleException> addException(
+            @PathVariable Long doctorId,
+            @RequestBody ScheduleException exception) {
+        ScheduleException saved = scheduleService.addScheduleException(doctorId, exception);
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+}
+
+====================================================================
+FILE: controller/SpecializationController.java  (main/java/com/virtusa/controller/SpecializationController.java)
+====================================================================
+
+package com.virtusa.controller;
+
+import com.virtusa.model.Specialization;
+import com.virtusa.service.SpecializationService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/specializations")
+public class SpecializationController {
+
+    private final SpecializationService specializationService;
+
+    public SpecializationController(SpecializationService specializationService) {
+        this.specializationService = specializationService;
+    }
+
+    @GetMapping
+    public List<Specialization> getAll() {
+        return specializationService.getAllSpecializations();
+    }
+
+    @PostMapping
+    public ResponseEntity<Specialization> add(
+            @RequestParam String name,
+            @RequestParam(required = false, defaultValue = "") String description) {
+        Specialization saved = specializationService.addSpecialization(name, description);
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+}
+
+====================================================================
+FILE: controller/UserController.java  (main/java/com/virtusa/controller/UserController.java)
+====================================================================
+
+package com.virtusa.controller;
+
+import com.virtusa.model.User;
+import com.virtusa.model.enums.Role;
+import com.virtusa.service.UserService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/users")
+public class UserController {
+
+    private final UserService userService;
+
+    public UserController(UserService userService) {
+        this.userService = userService;
+    }
+
+    @GetMapping
+    public List<User> getAllUsers() {
+        return userService.getAllUsers();
+    }
+
+    @GetMapping("/{userId}")
+    public User getUserById(@PathVariable Long userId) {
+        return userService.getUserById(userId);
+    }
+
+    @PostMapping
+    public ResponseEntity<User> createUser(
+            @RequestParam String username,
+            @RequestParam String email,
+            @RequestParam String password,
+            @RequestParam Role role) {
+        User user = userService.registerUser(username, email, password, role);
+        return ResponseEntity.status(HttpStatus.CREATED).body(user);
+    }
+
+    @PutMapping("/{userId}/roles")
+    public User addRole(@PathVariable Long userId, @RequestParam Role role) {
+        return userService.addRole(userId, role);
+    }
+
+    @PutMapping("/{userId}/deactivate")
+    public User deactivateUser(@PathVariable Long userId) {
+        return userService.deactivateUser(userId);
+    }
+}
+
+====================================================================
+FILE: dto/AppointmentRequest.java  (main/java/com/virtusa/dto/AppointmentRequest.java)
+====================================================================
+
+package com.virtusa.dto;
+
+import java.time.LocalDate;
+
+public class AppointmentRequest {
+    private Long patientId;
+    private Long doctorId;
+    private Long bookedByUserId;
+    private LocalDate appointmentDate;
+    private String reason;
+
+    public Long getPatientId() { return patientId; }
+    public Long getDoctorId() { return doctorId; }
+    public Long getBookedByUserId() { return bookedByUserId; }
+    public LocalDate getAppointmentDate() { return appointmentDate; }
+    public String getReason() { return reason; }
+
+    public void setPatientId(Long patientId) { this.patientId = patientId; }
+    public void setDoctorId(Long doctorId) { this.doctorId = doctorId; }
+    public void setBookedByUserId(Long bookedByUserId) { this.bookedByUserId = bookedByUserId; }
+    public void setAppointmentDate(LocalDate appointmentDate) { this.appointmentDate = appointmentDate; }
+    public void setReason(String reason) { this.reason = reason; }
+}
+
+====================================================================
+FILE: dto/AuthResponse.java  (main/java/com/virtusa/dto/AuthResponse.java)
+====================================================================
+
+package com.virtusa.dto;
+
+import com.virtusa.model.enums.Role;
+import java.util.Set;
+
+public class AuthResponse {
+
+    private String token;
+    private Long userId;
+    private String username;
+    private String email;
+    private Set<Role> roles;
+
+    public AuthResponse(String token, Long userId, String username, String email, Set<Role> roles) {
+        this.token = token;
+        this.userId = userId;
+        this.username = username;
+        this.email = email;
+        this.roles = roles;
+    }
+
+    public String getToken() { return token; }
+    public Long getUserId() { return userId; }
+    public String getUsername() { return username; }
+    public String getEmail() { return email; }
+    public Set<Role> getRoles() { return roles; }
+}
+
+====================================================================
+FILE: dto/BillRequest.java  (main/java/com/virtusa/dto/BillRequest.java)
+====================================================================
+
+package com.virtusa.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+public class BillRequest {
+    private Long appointmentId;
+    private String invoiceNumber;
+    private BigDecimal subtotal;
+    private BigDecimal discount;
+    private BigDecimal taxAmount;
+    private LocalDate dueDate;
+
+    public Long getAppointmentId() { return appointmentId; }
+    public String getInvoiceNumber() { return invoiceNumber; }
+    public BigDecimal getSubtotal() { return subtotal; }
+    public BigDecimal getDiscount() { return discount; }
+    public BigDecimal getTaxAmount() { return taxAmount; }
+    public LocalDate getDueDate() { return dueDate; }
+
+    public void setAppointmentId(Long appointmentId) { this.appointmentId = appointmentId; }
+    public void setInvoiceNumber(String invoiceNumber) { this.invoiceNumber = invoiceNumber; }
+    public void setSubtotal(BigDecimal subtotal) { this.subtotal = subtotal; }
+    public void setDiscount(BigDecimal discount) { this.discount = discount; }
+    public void setTaxAmount(BigDecimal taxAmount) { this.taxAmount = taxAmount; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+}
+
+====================================================================
+FILE: dto/DoctorRequest.java  (main/java/com/virtusa/dto/DoctorRequest.java)
+====================================================================
+
+package com.virtusa.dto;
+
+import java.math.BigDecimal;
+
+public class DoctorRequest {
+    // New User login fields
+    private String username;
+    private String email;
+    private String password;
+
+    // DoctorProfile fields
+    private Long specializationId;
+    private String fullName;
+    private String phone;
+    private String qualification;
+    private String licenseNumber;
+    private int experienceYears;
+    private BigDecimal consultationFee;
+
+    public String getUsername() { return username; }
+    public String getEmail() { return email; }
+    public String getPassword() { return password; }
+    public Long getSpecializationId() { return specializationId; }
+    public String getFullName() { return fullName; }
+    public String getPhone() { return phone; }
+    public String getQualification() { return qualification; }
+    public String getLicenseNumber() { return licenseNumber; }
+    public int getExperienceYears() { return experienceYears; }
+    public BigDecimal getConsultationFee() { return consultationFee; }
+
+    public void setUsername(String username) { this.username = username; }
+    public void setEmail(String email) { this.email = email; }
+    public void setPassword(String password) { this.password = password; }
+    public void setSpecializationId(Long specializationId) { this.specializationId = specializationId; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public void setQualification(String qualification) { this.qualification = qualification; }
+    public void setLicenseNumber(String licenseNumber) { this.licenseNumber = licenseNumber; }
+    public void setExperienceYears(int experienceYears) { this.experienceYears = experienceYears; }
+    public void setConsultationFee(BigDecimal consultationFee) { this.consultationFee = consultationFee; }
+}
+
+====================================================================
+FILE: dto/LoginRequest.java  (main/java/com/virtusa/dto/LoginRequest.java)
+====================================================================
+
+package com.virtusa.dto;
+
+public class LoginRequest {
+    private String username;
+    private String password;
+
+    public String getUsername() { return username; }
+    public String getPassword() { return password; }
+
+    public void setUsername(String username) { this.username = username; }
+    public void setPassword(String password) { this.password = password; }
+}
+
+====================================================================
+FILE: dto/PatientRegistrationRequest.java  (main/java/com/virtusa/dto/PatientRegistrationRequest.java)
+====================================================================
+
+package com.virtusa.dto;
+
+import com.virtusa.model.enums.Gender;
+import java.time.LocalDate;
+
+public class PatientRegistrationRequest {
+    private String username;
+    private String email;
+    private String password;
+    private String fullName;
+    private LocalDate dateOfBirth;
+    private Gender gender;
+    private String phone;
+    private String address;
+    private String emergencyContactName;
+    private String emergencyContactPhone;
+
+    public String getUsername() { return username; }
+    public String getEmail() { return email; }
+    public String getPassword() { return password; }
+    public String getFullName() { return fullName; }
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
+    public Gender getGender() { return gender; }
+    public String getPhone() { return phone; }
+    public String getAddress() { return address; }
+    public String getEmergencyContactName() { return emergencyContactName; }
+    public String getEmergencyContactPhone() { return emergencyContactPhone; }
+
+    public void setUsername(String username) { this.username = username; }
+    public void setEmail(String email) { this.email = email; }
+    public void setPassword(String password) { this.password = password; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+    public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+    public void setGender(Gender gender) { this.gender = gender; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public void setAddress(String address) { this.address = address; }
+    public void setEmergencyContactName(String emergencyContactName) { this.emergencyContactName = emergencyContactName; }
+    public void setEmergencyContactPhone(String emergencyContactPhone) { this.emergencyContactPhone = emergencyContactPhone; }
+}
+
+====================================================================
+FILE: dto/PaymentRequest.java  (main/java/com/virtusa/dto/PaymentRequest.java)
+====================================================================
+
+package com.virtusa.dto;
+
+import com.virtusa.model.enums.PaymentMethod;
+import java.math.BigDecimal;
+
+public class PaymentRequest {
+    private Long billId;
+    private BigDecimal amount;
+    private PaymentMethod paymentMethod;
+    private String transactionReference;
+
+    public Long getBillId() { return billId; }
+    public BigDecimal getAmount() { return amount; }
+    public PaymentMethod getPaymentMethod() { return paymentMethod; }
+    public String getTransactionReference() { return transactionReference; }
+
+    public void setBillId(Long billId) { this.billId = billId; }
+    public void setAmount(BigDecimal amount) { this.amount = amount; }
+    public void setPaymentMethod(PaymentMethod paymentMethod) { this.paymentMethod = paymentMethod; }
+    public void setTransactionReference(String transactionReference) { this.transactionReference = transactionReference; }
+}
+
+====================================================================
+FILE: exception/BusinessRuleException.java  (main/java/com/virtusa/exception/BusinessRuleException.java)
+====================================================================
+
+package com.virtusa.exception;
+
+public class BusinessRuleException extends RuntimeException {
+
+    public BusinessRuleException(String message) {
+        super(message);
+    }
+}
+
+====================================================================
+FILE: exception/ErrorResponse.java  (main/java/com/virtusa/exception/ErrorResponse.java)
+====================================================================
+
+package com.virtusa.exception;
+
+public class ErrorResponse {
+
+    private String timestamp;
+    private int status;
+    private String error;
+
+    public ErrorResponse(String timestamp, int status, String error) {
+        this.timestamp = timestamp;
+        this.status = status;
+        this.error = error;
+    }
+
+    public String getTimestamp() {
+        return timestamp;
+    }
+
+    public int getStatus() {
+        return status;
+    }
+
+    public String getError() {
+        return error;
+    }
+}
+
+====================================================================
+FILE: exception/GlobalExceptionHandler.java  (main/java/com/virtusa/exception/GlobalExceptionHandler.java)
+====================================================================
+
+package com.virtusa.exception;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.time.LocalDateTime;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(ValidationException.class)
+    public ResponseEntity<ErrorResponse> handleValidation(ValidationException ex) {
+        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(BusinessRuleException.class)
+    public ResponseEntity<ErrorResponse> handleBusinessRule(BusinessRuleException ex) {
+        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalArgument(IllegalArgumentException ex) {
+        return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleGeneral(Exception ex) {
+        return buildResponse(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error: " + ex.getMessage());
+    }
+
+    private ResponseEntity<ErrorResponse> buildResponse(HttpStatus status, String message) {
+        ErrorResponse response = new ErrorResponse(
+                LocalDateTime.now().toString(),
+                status.value(),
+                message
+        );
+        return new ResponseEntity<>(response, status);
+    }
+}
+
+====================================================================
+FILE: exception/ValidationException.java  (main/java/com/virtusa/exception/ValidationException.java)
+====================================================================
+
+package com.virtusa.exception;
+
+public class ValidationException extends RuntimeException {
+
+    public ValidationException(String message) {
+        super(message);
+    }
+}
+
+====================================================================
+FILE: virtusa/FindJavaFiles.java  (main/java/com/virtusa/FindJavaFiles.java)
+====================================================================
+
+package com.virtusa;
+
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+import java.util.stream.Stream;
+
+public class FindJavaFiles {
+
+    public static void main(String[] args) {
+        // 1. Replace with the root folder you want to scan
+        Path rootDirectory = Paths.get("C:\\Users\\avanthikaa\\IdeaProjects\\hospital-management-springboot\\src");
+
+        // 2. Output text file
+        Path outputFile = Paths.get("all-java-code.txt");
+
+        // 3. Folders to ignore (optional)
+        List<String> excludedFolders = List.of("target", "build", ".git", ".idea");
+
+        try (Stream<Path> walk = Files.walk(rootDirectory);
+             BufferedWriter writer = Files.newBufferedWriter(outputFile, StandardCharsets.UTF_8)) {
+
+            long[] count = {0};
+
+            walk.filter(Files::isRegularFile)
+                    .filter(path -> path.toString().endsWith(".java"))
+                    .filter(path -> excludedFolders.stream().noneMatch(folder -> path.toString().contains(folder)))
+                    .forEach(path -> {
+                        try {
+                            String relativePath = rootDirectory.relativize(path).toString().replace("\\", "/");
+                            String parentAndFile = path.getParent().getFileName() + "/" + path.getFileName();
+
+                            // Write header with both parent/file and full relative path
+                            writer.write("====================================================================\n");
+                            writer.write("FILE: " + parentAndFile + "  (" + relativePath + ")\n");
+                            writer.write("====================================================================\n\n");
+
+                            // Write the full Java file content
+                            writer.write(Files.readString(path, StandardCharsets.UTF_8));
+                            writer.write("\n\n");
+
+                            count[0]++;
+                        } catch (IOException e) {
+                            System.err.println("Failed to read file: " + path + " -> " + e.getMessage());
+                        }
+                    });
+
+            System.out.println("Done! Exported " + count[0] + " .java files into " + outputFile.toAbsolutePath());
+
+        } catch (IOException e) {
+            System.err.println("Error: " + e.getMessage());
+        }
+    }
+}
+
+
+====================================================================
+FILE: virtusa/HospitalManagementApp.java  (main/java/com/virtusa/HospitalManagementApp.java)
+====================================================================
+
+package com.virtusa;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class HospitalManagementApp {
+    public static void main(String[] args) {
+        SpringApplication.run(HospitalManagementApp.class, args);
+    }
+}
+
+====================================================================
+FILE: model/Appointment.java  (main/java/com/virtusa/model/Appointment.java)
+====================================================================
+
+package com.virtusa.model;
+
+import com.virtusa.model.enums.AppointmentStatus;
+import jakarta.persistence.*;
+import java.time.LocalDate;
+
+@Entity
+@Table(
+        name = "appointments",
+        uniqueConstraints = @UniqueConstraint(columnNames = {"doctor_id", "appointment_date", "token_number"})
+)
+public class Appointment {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "appointment_id")
+    private Long appointmentId;
+
+    @ManyToOne
+    @JoinColumn(name = "patient_id", nullable = false)
+    private PatientProfile patient;
+
+    @ManyToOne
+    @JoinColumn(name = "doctor_id", nullable = false)
+    private DoctorProfile doctor;
+
+    @ManyToOne
+    @JoinColumn(name = "booked_by_user_id", nullable = false)
+    private User bookedByUser;
+
+    @Column(name = "appointment_date", nullable = false)
+    private LocalDate appointmentDate;
+
+    @Column(name = "token_number", nullable = false)
+    private int tokenNumber;
+
+    @Column(length = 255)
+    private String reason;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private AppointmentStatus status = AppointmentStatus.PENDING;
+
+    @Column(name = "cancellation_reason", length = 255)
+    private String cancellationReason;
+
+    public Appointment() {
+    }
+
+    public Appointment(PatientProfile patient, DoctorProfile doctor, User bookedByUser,
+                       LocalDate appointmentDate, int tokenNumber, String reason) {
+        this.patient = patient;
+        this.doctor = doctor;
+        this.bookedByUser = bookedByUser;
+        this.appointmentDate = appointmentDate;
+        this.tokenNumber = tokenNumber;
+        this.reason = reason;
+        this.status = AppointmentStatus.PENDING;
+    }
+
+    public Long getAppointmentId() { return appointmentId; }
+    public PatientProfile getPatient() { return patient; }
+    public DoctorProfile getDoctor() { return doctor; }
+    public User getBookedByUser() { return bookedByUser; }
+    public LocalDate getAppointmentDate() { return appointmentDate; }
+    public int getTokenNumber() { return tokenNumber; }
+    public String getReason() { return reason; }
+    public AppointmentStatus getStatus() { return status; }
+    public String getCancellationReason() { return cancellationReason; }
+
+    public void setAppointmentId(Long appointmentId) { this.appointmentId = appointmentId; }
+    public void setPatient(PatientProfile patient) { this.patient = patient; }
+    public void setDoctor(DoctorProfile doctor) { this.doctor = doctor; }
+    public void setBookedByUser(User bookedByUser) { this.bookedByUser = bookedByUser; }
+    public void setAppointmentDate(LocalDate appointmentDate) { this.appointmentDate = appointmentDate; }
+    public void setTokenNumber(int tokenNumber) { this.tokenNumber = tokenNumber; }
+    public void setReason(String reason) { this.reason = reason; }
+    public void setStatus(AppointmentStatus status) { this.status = status; }
+    public void setCancellationReason(String cancellationReason) { this.cancellationReason = cancellationReason; }
+
+    public void reschedule(LocalDate newDate, int newTokenNumber) {
+        this.appointmentDate = newDate;
+        this.tokenNumber = newTokenNumber;
+    }
+}
+
+====================================================================
+FILE: model/Bill.java  (main/java/com/virtusa/model/Bill.java)
+====================================================================
+
+package com.virtusa.model;
+
+import com.virtusa.model.enums.BillStatus;
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "bills")
+public class Bill {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "bill_id")
+    private Long billId;
+
+    @OneToOne
+    @JoinColumn(name = "appointment_id", nullable = false, unique = true)
+    private Appointment appointment;
+
+    @Column(name = "invoice_number", nullable = false, unique = true, length = 100)
+    private String invoiceNumber;
+
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal subtotal;
+
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal discount;
+
+    @Column(name = "tax_amount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal taxAmount;
+
+    @Column(name = "total_amount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal totalAmount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "bill_status", nullable = false)
+    private BillStatus billStatus = BillStatus.DRAFT;
+
+    @Column(name = "issued_at")
+    private LocalDateTime issuedAt;
+
+    @Column(name = "due_date", nullable = false)
+    private LocalDate dueDate;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private LocalDateTime updatedAt;
+
+    public Bill() {
+    }
+
+    public Bill(Appointment appointment, String invoiceNumber, BigDecimal subtotal,
+                BigDecimal discount, BigDecimal taxAmount, LocalDate dueDate) {
+        this.appointment = appointment;
+        this.invoiceNumber = invoiceNumber;
+        this.subtotal = subtotal;
+        this.discount = discount;
+        this.taxAmount = taxAmount;
+        this.dueDate = dueDate;
+        this.totalAmount = subtotal.subtract(discount).add(taxAmount);
+        this.billStatus = BillStatus.DRAFT;
+        this.createdAt = LocalDateTime.now();
+        this.updatedAt = this.createdAt;
+    }
+
+    @PrePersist
+    public void onCreate() {
+        this.createdAt = LocalDateTime.now();
+        this.updatedAt = this.createdAt;
+    }
+
+    @PreUpdate
+    public void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
+
+    public Long getBillId() { return billId; }
+    public Appointment getAppointment() { return appointment; }
+    public String getInvoiceNumber() { return invoiceNumber; }
+    public BigDecimal getSubtotal() { return subtotal; }
+    public BigDecimal getDiscount() { return discount; }
+    public BigDecimal getTaxAmount() { return taxAmount; }
+    public BigDecimal getTotalAmount() { return totalAmount; }
+    public BillStatus getBillStatus() { return billStatus; }
+    public LocalDateTime getIssuedAt() { return issuedAt; }
+    public LocalDate getDueDate() { return dueDate; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+
+    public void issueBill() {
+        this.billStatus = BillStatus.ISSUED;
+        this.issuedAt = LocalDateTime.now();
+        this.updatedAt = LocalDateTime.now();
+    }
+
+    public void voidBill() {
+        this.billStatus = BillStatus.VOID;
+        this.updatedAt = LocalDateTime.now();
+    }
+}
+
+====================================================================
+FILE: model/DoctorProfile.java  (main/java/com/virtusa/model/DoctorProfile.java)
+====================================================================
+
+package com.virtusa.model;
+
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+
+@Entity
+@Table(name = "doctor_profiles")
+public class DoctorProfile {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "doctor_id")
+    private Long doctorId;
+
+    @OneToOne
+    @JoinColumn(name = "user_id", nullable = false, unique = true)
+    private User user;
+
+    @ManyToOne
+    @JoinColumn(name = "specialization_id", nullable = false)
+    private Specialization specialization;
+
+    @Column(name = "full_name", nullable = false, length = 150)
+    private String fullName;
+
+    @Column(length = 20)
+    private String phone;
+
+    @Column(length = 150)
+    private String qualification;
+
+    @Column(name = "license_number", nullable = false, unique = true, length = 100)
+    private String licenseNumber;
+
+    @Column(name = "experience_years", nullable = false)
+    private int experienceYears;
+
+    @Column(name = "consultation_fee", nullable = false, precision = 10, scale = 2)
+    private BigDecimal consultationFee;
+
+    public DoctorProfile() {
+    }
+
+    public DoctorProfile(User user, Specialization specialization, String fullName,
+                         String phone, String qualification, String licenseNumber,
+                         int experienceYears, BigDecimal consultationFee) {
+        this.user = user;
+        this.specialization = specialization;
+        this.fullName = fullName;
+        this.phone = phone;
+        this.qualification = qualification;
+        this.licenseNumber = licenseNumber;
+        this.experienceYears = experienceYears;
+        this.consultationFee = consultationFee;
+    }
+
+    public Long getDoctorId() { return doctorId; }
+    public User getUser() { return user; }
+    public Specialization getSpecialization() { return specialization; }
+    public String getFullName() { return fullName; }
+    public String getPhone() { return phone; }
+    public String getQualification() { return qualification; }
+    public String getLicenseNumber() { return licenseNumber; }
+    public int getExperienceYears() { return experienceYears; }
+    public BigDecimal getConsultationFee() { return consultationFee; }
+
+    public void setDoctorId(Long doctorId) { this.doctorId = doctorId; }
+    public void setUser(User user) { this.user = user; }
+    public void setSpecialization(Specialization specialization) { this.specialization = specialization; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public void setQualification(String qualification) { this.qualification = qualification; }
+    public void setLicenseNumber(String licenseNumber) { this.licenseNumber = licenseNumber; }
+    public void setExperienceYears(int experienceYears) { this.experienceYears = experienceYears; }
+    public void setConsultationFee(BigDecimal consultationFee) { this.consultationFee = consultationFee; }
+}
+
+====================================================================
+FILE: model/DoctorSchedule.java  (main/java/com/virtusa/model/DoctorSchedule.java)
+====================================================================
+
+package com.virtusa.model;
+
+import jakarta.persistence.*;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+
+@Entity
+@Table(name = "doctor_schedules")
+public class DoctorSchedule {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "schedule_id")
+    private Long scheduleId;
+
+    @ManyToOne
+    @JoinColumn(name = "doctor_id", nullable = false)
+    private DoctorProfile doctor;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "day_of_week", nullable = false)
+    private DayOfWeek dayOfWeek;
+
+    @Column(name = "start_time", nullable = false)
+    private LocalTime startTime;
+
+    @Column(name = "end_time", nullable = false)
+    private LocalTime endTime;
+
+    @Column(name = "max_appointments", nullable = false)
+    private int maxAppointments;
+
+    @Column(name = "is_active", nullable = false)
+    private boolean active = true;
+
+    public DoctorSchedule() {
+    }
+
+    public DoctorSchedule(DoctorProfile doctor, DayOfWeek dayOfWeek,
+                          LocalTime startTime, LocalTime endTime, int maxAppointments) {
+        this.doctor = doctor;
+        this.dayOfWeek = dayOfWeek;
+        this.startTime = startTime;
+        this.endTime = endTime;
+        this.maxAppointments = maxAppointments;
+        this.active = true;
+    }
+
+    public Long getScheduleId() { return scheduleId; }
+    public DoctorProfile getDoctor() { return doctor; }
+    public DayOfWeek getDayOfWeek() { return dayOfWeek; }
+    public LocalTime getStartTime() { return startTime; }
+    public LocalTime getEndTime() { return endTime; }
+    public int getMaxAppointments() { return maxAppointments; }
+    public boolean isActive() { return active; }
+
+    public void setScheduleId(Long scheduleId) { this.scheduleId = scheduleId; }
+    public void setDoctor(DoctorProfile doctor) { this.doctor = doctor; }
+    public void setDayOfWeek(DayOfWeek dayOfWeek) { this.dayOfWeek = dayOfWeek; }
+    public void setStartTime(LocalTime startTime) { this.startTime = startTime; }
+    public void setEndTime(LocalTime endTime) { this.endTime = endTime; }
+    public void setMaxAppointments(int maxAppointments) { this.maxAppointments = maxAppointments; }
+    public void setActive(boolean active) { this.active = active; }
+}
+
+====================================================================
+FILE: enums/AccountStatus.java  (main/java/com/virtusa/model/enums/AccountStatus.java)
+====================================================================
+
+package com.virtusa.model.enums;
+
+public enum AccountStatus {
+    ACTIVE,
+    INACTIVE,
+    LOCKED
+}
+
+====================================================================
+FILE: enums/AppointmentStatus.java  (main/java/com/virtusa/model/enums/AppointmentStatus.java)
+====================================================================
+
+package com.virtusa.model.enums;
+
+public enum AppointmentStatus {
+    PENDING,
+    CONFIRMED,
+    IN_PROGRESS,
+    COMPLETED,
+    CANCELLED,
+    REJECTED,
+    NO_SHOW
+}
+
+====================================================================
+FILE: enums/BillStatus.java  (main/java/com/virtusa/model/enums/BillStatus.java)
+====================================================================
+
+package com.virtusa.model.enums;
+
+public enum BillStatus {
+    DRAFT,
+    ISSUED,
+    VOID
+}
+
+====================================================================
+FILE: enums/Gender.java  (main/java/com/virtusa/model/enums/Gender.java)
+====================================================================
+
+package com.virtusa.model.enums;
+
+public enum Gender {
+    MALE,
+    FEMALE,
+    OTHER,
+    PREFER_NOT_TO_SAY
+}
+
+====================================================================
+FILE: enums/PaymentMethod.java  (main/java/com/virtusa/model/enums/PaymentMethod.java)
+====================================================================
+
+package com.virtusa.model.enums;
+
+public enum PaymentMethod {
+    CASH,
+    CARD,
+    UPI
+}
+
+====================================================================
+FILE: enums/PaymentStatus.java  (main/java/com/virtusa/model/enums/PaymentStatus.java)
+====================================================================
+
+package com.virtusa.model.enums;
+
+public enum PaymentStatus {
+    PENDING,
+    SUCCESS,
+    FAILED,
+    REFUNDED
+}
+
+====================================================================
+FILE: enums/Role.java  (main/java/com/virtusa/model/enums/Role.java)
+====================================================================
+
+package com.virtusa.model.enums;
+
+public enum Role {
+    ADMIN,
+    DOCTOR,
+    PATIENT
+}
+
+====================================================================
+FILE: enums/ScheduleExceptionType.java  (main/java/com/virtusa/model/enums/ScheduleExceptionType.java)
+====================================================================
+
+package com.virtusa.model.enums;
+
+public enum ScheduleExceptionType {
+    UNAVAILABLE,
+    HALF_DAY,
+    AVAILABLE_OVERRIDE
+}
+
+====================================================================
+FILE: model/PatientProfile.java  (main/java/com/virtusa/model/PatientProfile.java)
+====================================================================
+
+package com.virtusa.model;
+
+import com.virtusa.model.enums.Gender;
+import jakarta.persistence.*;
+import java.time.LocalDate;
+
+@Entity
+@Table(name = "patient_profiles")
+public class PatientProfile {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "patient_id")
+    private Long patientId;
+
+    @OneToOne
+    @JoinColumn(name = "user_id", nullable = false, unique = true)
+    private User user;
+
+    @Column(name = "full_name", nullable = false, length = 150)
+    private String fullName;
+
+    @Column(name = "date_of_birth", nullable = false)
+    private LocalDate dateOfBirth;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private Gender gender;
+
+    @Column(length = 20)
+    private String phone;
+
+    @Column(length = 255)
+    private String address;
+
+    @Column(name = "emergency_contact_name", length = 150)
+    private String emergencyContactName;
+
+    @Column(name = "emergency_contact_phone", length = 20)
+    private String emergencyContactPhone;
+
+    public PatientProfile() {
+    }
+
+    public PatientProfile(User user, String fullName, LocalDate dateOfBirth,
+                          Gender gender, String phone, String address,
+                          String emergencyContactName, String emergencyContactPhone) {
+        this.user = user;
+        this.fullName = fullName;
+        this.dateOfBirth = dateOfBirth;
+        this.gender = gender;
+        this.phone = phone;
+        this.address = address;
+        this.emergencyContactName = emergencyContactName;
+        this.emergencyContactPhone = emergencyContactPhone;
+    }
+
+    public Long getPatientId() { return patientId; }
+    public User getUser() { return user; }
+    public String getFullName() { return fullName; }
+    public LocalDate getDateOfBirth() { return dateOfBirth; }
+    public Gender getGender() { return gender; }
+    public String getPhone() { return phone; }
+    public String getAddress() { return address; }
+    public String getEmergencyContactName() { return emergencyContactName; }
+    public String getEmergencyContactPhone() { return emergencyContactPhone; }
+
+    public void setPatientId(Long patientId) { this.patientId = patientId; }
+    public void setUser(User user) { this.user = user; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+    public void setDateOfBirth(LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+    public void setGender(Gender gender) { this.gender = gender; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public void setAddress(String address) { this.address = address; }
+    public void setEmergencyContactName(String emergencyContactName) { this.emergencyContactName = emergencyContactName; }
+    public void setEmergencyContactPhone(String emergencyContactPhone) { this.emergencyContactPhone = emergencyContactPhone; }
+}
+
+====================================================================
+FILE: model/Payment.java  (main/java/com/virtusa/model/Payment.java)
+====================================================================
+
+package com.virtusa.model;
+
+import com.virtusa.model.enums.PaymentMethod;
+import com.virtusa.model.enums.PaymentStatus;
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+
+@Entity
+@Table(name = "payments")
+public class Payment {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "payment_id")
+    private Long paymentId;
+
+    @ManyToOne
+    @JoinColumn(name = "bill_id", nullable = false)
+    private Bill bill;
+
+    @Column(nullable = false, precision = 10, scale = 2)
+    private BigDecimal amount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", nullable = false)
+    private PaymentMethod paymentMethod;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", nullable = false)
+    private PaymentStatus paymentStatus = PaymentStatus.PENDING;
+
+    @Column(name = "transaction_reference", length = 150)
+    private String transactionReference;
+
+    public Payment() {
+    }
+
+    public Payment(Bill bill, BigDecimal amount, PaymentMethod paymentMethod, String transactionReference) {
+        this.bill = bill;
+        this.amount = amount;
+        this.paymentMethod = paymentMethod;
+        this.transactionReference = transactionReference;
+        this.paymentStatus = PaymentStatus.PENDING;
+    }
+
+    public Long getPaymentId() { return paymentId; }
+    public Bill getBill() { return bill; }
+    public BigDecimal getAmount() { return amount; }
+    public PaymentMethod getPaymentMethod() { return paymentMethod; }
+    public PaymentStatus getPaymentStatus() { return paymentStatus; }
+    public String getTransactionReference() { return transactionReference; }
+
+    public void setPaymentId(Long paymentId) { this.paymentId = paymentId; }
+    public void setBill(Bill bill) { this.bill = bill; }
+    public void setAmount(BigDecimal amount) { this.amount = amount; }
+    public void setPaymentMethod(PaymentMethod paymentMethod) { this.paymentMethod = paymentMethod; }
+    public void setPaymentStatus(PaymentStatus paymentStatus) { this.paymentStatus = paymentStatus; }
+    public void setTransactionReference(String transactionReference) { this.transactionReference = transactionReference; }
+}
+
+====================================================================
+FILE: model/ScheduleException.java  (main/java/com/virtusa/model/ScheduleException.java)
+====================================================================
+
+package com.virtusa.model;
+
+import com.virtusa.model.enums.ScheduleExceptionType;
+import jakarta.persistence.*;
+import java.time.LocalDate;
+
+@Entity
+@Table(name = "schedule_exceptions")
+public class ScheduleException {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "exception_id")
+    private Long exceptionId;
+
+    @ManyToOne
+    @JoinColumn(name = "doctor_id", nullable = false)
+    private DoctorProfile doctor;
+
+    @Column(name = "exception_date", nullable = false)
+    private LocalDate exceptionDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "exception_type", nullable = false)
+    private ScheduleExceptionType exceptionType;
+
+    @Column(name = "override_capacity")
+    private Integer overrideCapacity;
+
+    @Column(length = 255)
+    private String reason;
+
+    public ScheduleException() {
+    }
+
+    public ScheduleException(DoctorProfile doctor, LocalDate exceptionDate,
+                             ScheduleExceptionType exceptionType,
+                             Integer overrideCapacity, String reason) {
+        this.doctor = doctor;
+        this.exceptionDate = exceptionDate;
+        this.exceptionType = exceptionType;
+        this.overrideCapacity = overrideCapacity;
+        this.reason = reason;
+    }
+
+    public Long getExceptionId() { return exceptionId; }
+    public DoctorProfile getDoctor() { return doctor; }
+    public LocalDate getExceptionDate() { return exceptionDate; }
+    public ScheduleExceptionType getExceptionType() { return exceptionType; }
+    public Integer getOverrideCapacity() { return overrideCapacity; }
+    public String getReason() { return reason; }
+
+    public void setExceptionId(Long exceptionId) { this.exceptionId = exceptionId; }
+    public void setDoctor(DoctorProfile doctor) { this.doctor = doctor; }
+    public void setExceptionDate(LocalDate exceptionDate) { this.exceptionDate = exceptionDate; }
+    public void setExceptionType(ScheduleExceptionType exceptionType) { this.exceptionType = exceptionType; }
+    public void setOverrideCapacity(Integer overrideCapacity) { this.overrideCapacity = overrideCapacity; }
+    public void setReason(String reason) { this.reason = reason; }
+}
+
+====================================================================
+FILE: model/Specialization.java  (main/java/com/virtusa/model/Specialization.java)
+====================================================================
+
+package com.virtusa.model;
+
+import jakarta.persistence.*;
+
+@Entity
+@Table(name = "specializations")
+public class Specialization {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "specialization_id")
+    private Long specializationId;
+
+    @Column(nullable = false, unique = true, length = 100)
+    private String name;
+
+    @Column(length = 255)
+    private String description;
+
+    public Specialization() {
+    }
+
+    public Specialization(String name, String description) {
+        this.name = name;
+        this.description = description;
+    }
+
+    public Long getSpecializationId() { return specializationId; }
+    public String getName() { return name; }
+    public String getDescription() { return description; }
+
+    public void setSpecializationId(Long specializationId) { this.specializationId = specializationId; }
+    public void setName(String name) { this.name = name; }
+    public void setDescription(String description) { this.description = description; }
+}
+
+====================================================================
+FILE: model/User.java  (main/java/com/virtusa/model/User.java)
+====================================================================
+
+package com.virtusa.model;
+
+import com.virtusa.model.enums.AccountStatus;
+import com.virtusa.model.enums.Role;
+import jakarta.persistence.*;
+import java.util.HashSet;
+import java.util.Set;
+
+@Entity
+@Table(name = "users")
+public class User {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "user_id")
+    private Long userId;
+
+    @Column(nullable = false, unique = true, length = 100)
+    private String username;
+
+    @Column(nullable = false, unique = true, length = 150)
+    private String email;
+
+    @Column(name = "password_hash", nullable = false, length = 255)
+    private String passwordHash;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_status", nullable = false)
+    private AccountStatus accountStatus = AccountStatus.ACTIVE;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role_name", nullable = false)
+    private Set<Role> roles = new HashSet<>();
+
+    public User() {
+    }
+
+    public User(String username, String email, String passwordHash, Role role) {
+        this.username = username;
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.accountStatus = AccountStatus.ACTIVE;
+        this.roles.add(role);
+    }
+
+    public Long getUserId() { return userId; }
+    public String getUsername() { return username; }
+    public String getEmail() { return email; }
+    public String getPasswordHash() { return passwordHash; }
+    public AccountStatus getAccountStatus() { return accountStatus; }
+    public Set<Role> getRoles() { return roles; }
+
+    public void setUserId(Long userId) { this.userId = userId; }
+    public void setUsername(String username) { this.username = username; }
+    public void setEmail(String email) { this.email = email; }
+    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+    public void setAccountStatus(AccountStatus accountStatus) { this.accountStatus = accountStatus; }
+    public void setRoles(Set<Role> roles) { this.roles = roles; }
+
+    public void addRole(Role role) {
+        this.roles.add(role);
+    }
+
+    public boolean hasRole(Role role) {
+        return this.roles.contains(role);
+    }
+}
+
+====================================================================
+FILE: repository/AppointmentRepository.java  (main/java/com/virtusa/repository/AppointmentRepository.java)
+====================================================================
+
+package com.virtusa.repository;
+
+import com.virtusa.model.Appointment;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
+
+public interface AppointmentRepository extends JpaRepository<Appointment, Long> {
+    List<Appointment> findByDoctor_DoctorId(Long doctorId);
+    List<Appointment> findByPatient_PatientId(Long patientId);
+}
+
+====================================================================
+FILE: repository/BillRepository.java  (main/java/com/virtusa/repository/BillRepository.java)
+====================================================================
+
+package com.virtusa.repository;
+
+import com.virtusa.model.Bill;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface BillRepository extends JpaRepository<Bill, Long> {
+    Optional<Bill> findByAppointment_AppointmentId(Long appointmentId);
+}
+
+====================================================================
+FILE: repository/DoctorRepository.java  (main/java/com/virtusa/repository/DoctorRepository.java)
+====================================================================
+
+package com.virtusa.repository;
+
+import com.virtusa.model.DoctorProfile;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface DoctorRepository extends JpaRepository<DoctorProfile, Long> {
+    Optional<DoctorProfile> findByUser_UserId(Long userId);
+    Optional<DoctorProfile> findByLicenseNumber(String licenseNumber);
+}
+
+====================================================================
+FILE: repository/DoctorScheduleRepository.java  (main/java/com/virtusa/repository/DoctorScheduleRepository.java)
+====================================================================
+
+package com.virtusa.repository;
+
+import com.virtusa.model.DoctorSchedule;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
+
+public interface DoctorScheduleRepository extends JpaRepository<DoctorSchedule, Long> {
+    List<DoctorSchedule> findByDoctor_DoctorId(Long doctorId);
+}
+
+====================================================================
+FILE: repository/PatientRepository.java  (main/java/com/virtusa/repository/PatientRepository.java)
+====================================================================
+
+package com.virtusa.repository;
+
+import com.virtusa.model.PatientProfile;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface PatientRepository extends JpaRepository<PatientProfile, Long> {
+    Optional<PatientProfile> findByUser_UserId(Long userId);
+}
+
+====================================================================
+FILE: repository/PaymentRepository.java  (main/java/com/virtusa/repository/PaymentRepository.java)
+====================================================================
+
+package com.virtusa.repository;
+
+import com.virtusa.model.Payment;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
+
+public interface PaymentRepository extends JpaRepository<Payment, Long> {
+    List<Payment> findByBill_BillId(Long billId);
+}
+
+====================================================================
+FILE: repository/ScheduleExceptionRepository.java  (main/java/com/virtusa/repository/ScheduleExceptionRepository.java)
+====================================================================
+
+package com.virtusa.repository;
+
+import com.virtusa.model.ScheduleException;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.time.LocalDate;
+import java.util.List;
+
+public interface ScheduleExceptionRepository extends JpaRepository<ScheduleException, Long> {
+    List<ScheduleException> findByDoctor_DoctorIdAndExceptionDate(Long doctorId, LocalDate exceptionDate);
+    List<ScheduleException> findByDoctor_DoctorId(Long doctorId);
+}
+
+====================================================================
+FILE: repository/SpecializationRepository.java  (main/java/com/virtusa/repository/SpecializationRepository.java)
+====================================================================
+
+package com.virtusa.repository;
+
+import com.virtusa.model.Specialization;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface SpecializationRepository extends JpaRepository<Specialization, Long> {
+    boolean existsByName(String name);
+}
+
+====================================================================
+FILE: repository/UserRepository.java  (main/java/com/virtusa/repository/UserRepository.java)
+====================================================================
+
+package com.virtusa.repository;
+
+import com.virtusa.model.User;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface UserRepository extends JpaRepository<User, Long> {
+    Optional<User> findByUsername(String username);
+    boolean existsByUsername(String username);
+    boolean existsByEmail(String email);
+}
+
+====================================================================
+FILE: security/JwtAuthenticationFilter.java  (main/java/com/virtusa/security/JwtAuthenticationFilter.java)
+====================================================================
+
+package com.virtusa.security;
+
+import io.jsonwebtoken.Claims;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+@Component
+public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private final JwtUtil jwtUtil;
+
+    public JwtAuthenticationFilter(JwtUtil jwtUtil) {
+        this.jwtUtil = jwtUtil;
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request,
+                                    HttpServletResponse response,
+                                    FilterChain filterChain) throws ServletException, IOException {
+
+        String authHeader = request.getHeader("Authorization");
+
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            String token = authHeader.substring(7);
+
+            if (jwtUtil.isTokenValid(token)) {
+                Claims claims = jwtUtil.extractAllClaims(token);
+                String username = claims.getSubject();
+
+                List<?> rawRoles = claims.get("roles", List.class);
+                List<SimpleGrantedAuthority> authorities = new ArrayList<>();
+                if (rawRoles != null) {
+                    for (Object role : rawRoles) {
+                        authorities.add(new SimpleGrantedAuthority("ROLE_" + role.toString()));
+                    }
+                }
+
+                UsernamePasswordAuthenticationToken authentication =
+                        new UsernamePasswordAuthenticationToken(username, null, authorities);
+                SecurityContextHolder.getContext().setAuthentication(authentication);
+            }
+        }
+
+        filterChain.doFilter(request, response);
+    }
+}
+
+====================================================================
+FILE: security/JwtUtil.java  (main/java/com/virtusa/security/JwtUtil.java)
+====================================================================
+
+package com.virtusa.security;
+
+import com.virtusa.model.User;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+import java.util.List;
+
+@Component
+public class JwtUtil {
+
+    private final SecretKey signingKey;
+    private final long expirationMs;
+
+    public JwtUtil(@Value("${jwt.secret}") String secret,
+                   @Value("${jwt.expiration}") long expirationMs) {
+        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.expirationMs = expirationMs;
+    }
+
+    public String generateToken(User user) {
+        List<String> roleNames = user.getRoles().stream()
+                .map(Enum::name)
+                .toList();
+
+        Date now = new Date();
+        Date expiryDate = new Date(now.getTime() + expirationMs);
+
+        return Jwts.builder()
+                .subject(user.getUsername())
+                .claim("userId", user.getUserId())
+                .claim("roles", roleNames)
+                .issuedAt(now)
+                .expiration(expiryDate)
+                .signWith(signingKey)
+                .compact();
+    }
+
+    public Claims extractAllClaims(String token) {
+        return Jwts.parser()
+                .verifyWith(signingKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+    }
+
+    public String extractUsername(String token) {
+        return extractAllClaims(token).getSubject();
+    }
+
+    public boolean isTokenValid(String token) {
+        try {
+            Claims claims = extractAllClaims(token);
+            return claims.getExpiration().after(new Date());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+}
+
+====================================================================
+FILE: service/AppointmentService.java  (main/java/com/virtusa/service/AppointmentService.java)
+====================================================================
+
+package com.virtusa.service;
+
+import com.virtusa.exception.BusinessRuleException;
+import com.virtusa.exception.ValidationException;
+import com.virtusa.model.*;
+import com.virtusa.model.enums.AppointmentStatus;
+import com.virtusa.model.enums.ScheduleExceptionType;
+import com.virtusa.repository.*;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.util.List;
+
+@Service
+public class AppointmentService {
+
+    private final AppointmentRepository appointmentRepository;
+    private final DoctorRepository doctorRepository;
+    private final PatientRepository patientRepository;
+    private final UserRepository userRepository;
+    private final DoctorScheduleRepository scheduleRepository;
+    private final ScheduleExceptionRepository exceptionRepository;
+
+    public AppointmentService(AppointmentRepository appointmentRepository,
+                              DoctorRepository doctorRepository,
+                              PatientRepository patientRepository,
+                              UserRepository userRepository,
+                              DoctorScheduleRepository scheduleRepository,
+                              ScheduleExceptionRepository exceptionRepository) {
+        this.appointmentRepository = appointmentRepository;
+        this.doctorRepository = doctorRepository;
+        this.patientRepository = patientRepository;
+        this.userRepository = userRepository;
+        this.scheduleRepository = scheduleRepository;
+        this.exceptionRepository = exceptionRepository;
+    }
+
+    public int getAllowedAppointments(Long doctorId, LocalDate date) {
+        List<ScheduleException> exceptions =
+                exceptionRepository.findByDoctor_DoctorIdAndExceptionDate(doctorId, date);
+
+        boolean isUnavailable = exceptions.stream()
+                .anyMatch(e -> e.getExceptionType() == ScheduleExceptionType.UNAVAILABLE);
+        if (isUnavailable) {
+            return 0;
+        }
+
+        for (ScheduleException e : exceptions) {
+            if (e.getExceptionType() == ScheduleExceptionType.AVAILABLE_OVERRIDE
+                    && e.getOverrideCapacity() != null) {
+                return e.getOverrideCapacity();
+            }
+        }
+
+        int regularQuota = scheduleRepository.findByDoctor_DoctorId(doctorId).stream()
+                .filter(DoctorSchedule::isActive)
+                .filter(s -> s.getDayOfWeek() == date.getDayOfWeek())
+                .mapToInt(DoctorSchedule::getMaxAppointments)
+                .sum();
+
+        if (regularQuota == 0) {
+            return 0;
+        }
+
+        boolean isHalfDay = exceptions.stream()
+                .anyMatch(e -> e.getExceptionType() == ScheduleExceptionType.HALF_DAY);
+
+        return isHalfDay ? Math.max(1, regularQuota / 2) : regularQuota;
+    }
+
+    public Appointment bookAppointment(Long patientId, Long doctorId, Long bookedByUserId,
+                                       LocalDate appointmentDate, String reason) {
+        PatientProfile patient = patientRepository.findById(patientId)
+                .orElseThrow(() -> new BusinessRuleException("Patient not found."));
+        DoctorProfile doctor = doctorRepository.findById(doctorId)
+                .orElseThrow(() -> new BusinessRuleException("Doctor not found."));
+        User bookedBy = userRepository.findById(bookedByUserId)
+                .orElseThrow(() -> new BusinessRuleException("Booking user not found."));
+
+        if (appointmentDate == null || appointmentDate.isBefore(LocalDate.now())) {
+            throw new ValidationException("Appointment date must be today or in the future.");
+        }
+
+        int allowed = getAllowedAppointments(doctorId, appointmentDate);
+        if (allowed == 0) {
+            throw new BusinessRuleException("Doctor is not available on " + appointmentDate + ".");
+        }
+
+        List<Appointment> doctorAppointments = appointmentRepository.findByDoctor_DoctorId(doctorId);
+
+        boolean alreadyBooked = doctorAppointments.stream()
+                .filter(a -> a.getAppointmentDate().equals(appointmentDate))
+                .filter(a -> blocksAnotherAppointment(a.getStatus()))
+                .anyMatch(a -> a.getPatient().getPatientId().equals(patientId));
+
+        if (alreadyBooked) {
+            throw new BusinessRuleException(
+                    "Patient already has an active appointment with this doctor on " + appointmentDate + "."
+            );
+        }
+
+        long bookedCount = doctorAppointments.stream()
+                .filter(a -> a.getAppointmentDate().equals(appointmentDate))
+                .filter(a -> blocksAnotherAppointment(a.getStatus()))
+                .count();
+
+        if (bookedCount >= allowed) {
+            throw new BusinessRuleException(
+                    "No tokens left for Dr. " + doctor.getFullName() + " on " + appointmentDate + "."
+            );
+        }
+
+        int nextToken = (int) doctorAppointments.stream()
+                .filter(a -> a.getAppointmentDate().equals(appointmentDate))
+                .count() + 1;
+
+        Appointment appointment = new Appointment(patient, doctor, bookedBy, appointmentDate, nextToken, reason);
+        return appointmentRepository.save(appointment);
+    }
+
+    public Appointment rescheduleAppointment(Long appointmentId, LocalDate newDate) {
+        Appointment appointment = appointmentRepository.findById(appointmentId)
+                .orElseThrow(() -> new BusinessRuleException("Appointment not found."));
+
+        if (appointment.getStatus() != AppointmentStatus.PENDING
+                && appointment.getStatus() != AppointmentStatus.CONFIRMED) {
+            throw new BusinessRuleException("Only pending or confirmed appointments can be rescheduled.");
+        }
+
+        if (newDate == null || newDate.isBefore(LocalDate.now())) {
+            throw new ValidationException("New date must be today or in the future.");
+        }
+
+        Long doctorId = appointment.getDoctor().getDoctorId();
+        int allowed = getAllowedAppointments(doctorId, newDate);
+        if (allowed == 0) {
+            throw new BusinessRuleException("Doctor is not available on " + newDate + ".");
+        }
+
+        List<Appointment> doctorAppointments = appointmentRepository.findByDoctor_DoctorId(doctorId);
+
+        long bookedCount = doctorAppointments.stream()
+                .filter(a -> !a.getAppointmentId().equals(appointmentId))
+                .filter(a -> a.getAppointmentDate().equals(newDate))
+                .filter(a -> blocksAnotherAppointment(a.getStatus()))
+                .count();
+
+        if (bookedCount >= allowed) {
+            throw new BusinessRuleException("No tokens left on " + newDate + ".");
+        }
+
+        int newToken = (int) doctorAppointments.stream()
+                .filter(a -> a.getAppointmentDate().equals(newDate))
+                .count() + 1;
+
+        appointment.reschedule(newDate, newToken);
+        return appointmentRepository.save(appointment);
+    }
+
+    public Appointment cancelAppointment(Long appointmentId, String cancellationReason) {
+        Appointment appointment = appointmentRepository.findById(appointmentId)
+                .orElseThrow(() -> new BusinessRuleException("Appointment not found."));
+
+        if (appointment.getStatus() != AppointmentStatus.PENDING
+                && appointment.getStatus() != AppointmentStatus.CONFIRMED) {
+            throw new BusinessRuleException("This appointment cannot be cancelled.");
+        }
+
+        appointment.setStatus(AppointmentStatus.CANCELLED);
+        appointment.setCancellationReason(cancellationReason);
+        return appointmentRepository.save(appointment);
+    }
+
+    public Appointment updateAppointmentStatus(Long appointmentId, Long doctorId, AppointmentStatus newStatus) {
+        Appointment appointment = appointmentRepository.findById(appointmentId)
+                .orElseThrow(() -> new BusinessRuleException("Appointment not found."));
+
+        if (!appointment.getDoctor().getDoctorId().equals(doctorId)) {
+            throw new BusinessRuleException("You can only update your own appointments.");
+        }
+
+        AppointmentStatus current = appointment.getStatus();
+        boolean validTransition =
+                (current == AppointmentStatus.PENDING &&
+                        (newStatus == AppointmentStatus.CONFIRMED || newStatus == AppointmentStatus.REJECTED))
+                        || (current == AppointmentStatus.CONFIRMED &&
+                        (newStatus == AppointmentStatus.IN_PROGRESS || newStatus == AppointmentStatus.COMPLETED))
+                        || (current == AppointmentStatus.IN_PROGRESS &&
+                        newStatus == AppointmentStatus.COMPLETED);
+
+        if (!validTransition) {
+            throw new BusinessRuleException("Invalid status transition from " + current + " to " + newStatus + ".");
+        }
+
+        appointment.setStatus(newStatus);
+        return appointmentRepository.save(appointment);
+    }
+
+    public List<Appointment> getAllAppointments() {
+        return appointmentRepository.findAll();
+    }
+
+    public List<Appointment> getAppointmentsByDoctorId(Long doctorId) {
+        return appointmentRepository.findByDoctor_DoctorId(doctorId);
+    }
+
+    public List<Appointment> getAppointmentsByPatientId(Long patientId) {
+        return appointmentRepository.findByPatient_PatientId(patientId);
+    }
+
+    private boolean blocksAnotherAppointment(AppointmentStatus status) {
+        return status == AppointmentStatus.PENDING
+                || status == AppointmentStatus.CONFIRMED
+                || status == AppointmentStatus.IN_PROGRESS;
+    }
+}
+
+====================================================================
+FILE: service/BillingService.java  (main/java/com/virtusa/service/BillingService.java)
+====================================================================
+
+package com.virtusa.service;
+
+import com.virtusa.dto.BillRequest;
+import com.virtusa.exception.BusinessRuleException;
+import com.virtusa.exception.ValidationException;
+import com.virtusa.model.Appointment;
+import com.virtusa.model.Bill;
+import com.virtusa.model.enums.AppointmentStatus;
+import com.virtusa.model.enums.BillStatus;
+import com.virtusa.repository.AppointmentRepository;
+import com.virtusa.repository.BillRepository;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+@Service
+public class BillingService {
+
+    private final BillRepository billRepository;
+    private final AppointmentRepository appointmentRepository;
+
+    public BillingService(BillRepository billRepository, AppointmentRepository appointmentRepository) {
+        this.billRepository = billRepository;
+        this.appointmentRepository = appointmentRepository;
+    }
+
+    public Bill generateBill(BillRequest request) {
+        Appointment appointment = appointmentRepository.findById(request.getAppointmentId())
+                .orElseThrow(() -> new BusinessRuleException("Appointment not found."));
+
+        if (appointment.getStatus() != AppointmentStatus.COMPLETED) {
+            throw new BusinessRuleException("A bill can only be generated for a completed appointment.");
+        }
+
+        if (billRepository.findByAppointment_AppointmentId(request.getAppointmentId()).isPresent()) {
+            throw new BusinessRuleException("A bill already exists for this appointment.");
+        }
+
+        BigDecimal subtotal = request.getSubtotal();
+        BigDecimal discount = request.getDiscount();
+        BigDecimal taxAmount = request.getTaxAmount();
+
+        if (subtotal == null || discount == null || taxAmount == null) {
+            throw new ValidationException("Bill amounts cannot be null.");
+        }
+
+        if (subtotal.compareTo(BigDecimal.ZERO) < 0
+                || discount.compareTo(BigDecimal.ZERO) < 0
+                || taxAmount.compareTo(BigDecimal.ZERO) < 0) {
+            throw new ValidationException("Bill amounts cannot be negative.");
+        }
+
+        if (discount.compareTo(subtotal) > 0) {
+            throw new ValidationException("Discount cannot exceed subtotal.");
+        }
+
+        BigDecimal total = subtotal.subtract(discount).add(taxAmount);
+        if (total.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ValidationException("Bill total must be greater than zero.");
+        }
+
+        if (request.getDueDate() == null || request.getDueDate().isBefore(LocalDate.now())) {
+            throw new ValidationException("Due date must be today or in the future.");
+        }
+
+        Bill bill = new Bill(appointment, request.getInvoiceNumber(), subtotal, discount, taxAmount, request.getDueDate());
+        return billRepository.save(bill);
+    }
+
+    public Bill issueBill(Long billId) {
+        Bill bill = getBillById(billId);
+        if (bill.getBillStatus() != BillStatus.DRAFT) {
+            throw new BusinessRuleException("Only draft bills can be issued.");
+        }
+        bill.issueBill();
+        return billRepository.save(bill);
+    }
+
+    public Bill voidBill(Long billId) {
+        Bill bill = getBillById(billId);
+        if (bill.getBillStatus() != BillStatus.DRAFT) {
+            throw new BusinessRuleException("Only draft bills can be voided.");
+        }
+        bill.voidBill();
+        return billRepository.save(bill);
+    }
+
+    public Bill getBillById(Long billId) {
+        return billRepository.findById(billId)
+                .orElseThrow(() -> new BusinessRuleException("Bill not found."));
+    }
+
+    public List<Bill> getAllBills() {
+        return billRepository.findAll();
+    }
+
+    public List<Bill> getBillsForPatient(Long patientId) {
+        return billRepository.findAll().stream()
+                .filter(b -> b.getAppointment().getPatient().getPatientId().equals(patientId))
+                .toList();
+    }
+}
+
+====================================================================
+FILE: service/DoctorService.java  (main/java/com/virtusa/service/DoctorService.java)
+====================================================================
+
+package com.virtusa.service;
+
+import com.virtusa.dto.DoctorRequest;
+import com.virtusa.exception.BusinessRuleException;
+import com.virtusa.exception.ValidationException;
+import com.virtusa.model.DoctorProfile;
+import com.virtusa.model.Specialization;
+import com.virtusa.model.User;
+import com.virtusa.model.enums.Role;
+import com.virtusa.repository.DoctorRepository;
+import com.virtusa.repository.SpecializationRepository;
+import com.virtusa.repository.UserRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Set;
+
+@Service
+public class DoctorService {
+
+    private final DoctorRepository doctorRepository;
+    private final UserRepository userRepository;
+    private final SpecializationRepository specializationRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    public DoctorService(DoctorRepository doctorRepository,
+                         UserRepository userRepository,
+                         SpecializationRepository specializationRepository,
+                         PasswordEncoder passwordEncoder) {
+        this.doctorRepository = doctorRepository;
+        this.userRepository = userRepository;
+        this.specializationRepository = specializationRepository;
+        this.passwordEncoder = passwordEncoder;
+    }
+
+    @Transactional
+    public DoctorProfile registerDoctor(DoctorRequest request) {
+        if (request == null) {
+            throw new ValidationException("Doctor request cannot be null.");
+        }
+
+        if (request.getUsername() == null || request.getUsername().isBlank()) {
+            throw new ValidationException("Username is required.");
+        }
+
+        if (request.getEmail() == null || request.getEmail().isBlank()) {
+            throw new ValidationException("Email is required.");
+        }
+
+        if (request.getPassword() == null || request.getPassword().isBlank()) {
+            throw new ValidationException("Password is required.");
+        }
+
+        if (userRepository.existsByUsername(request.getUsername())) {
+            throw new BusinessRuleException("Username already exists.");
+        }
+
+        if (userRepository.existsByEmail(request.getEmail())) {
+            throw new BusinessRuleException("Email already exists.");
+        }
+
+        if (doctorRepository.findByLicenseNumber(request.getLicenseNumber()).isPresent()) {
+            throw new BusinessRuleException("License number already exists.");
+        }
+
+        Specialization specialization = specializationRepository.findById(request.getSpecializationId())
+                .orElseThrow(() -> new BusinessRuleException("Specialization not found."));
+
+        User user = new User();
+        user.setUsername(request.getUsername());
+        user.setEmail(request.getEmail());
+        user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+        user.setRoles(Set.of(Role.DOCTOR));
+        User savedUser = userRepository.save(user);
+
+        DoctorProfile doctor = new DoctorProfile(
+                savedUser,
+                specialization,
+                request.getFullName(),
+                request.getPhone(),
+                request.getQualification(),
+                request.getLicenseNumber(),
+                request.getExperienceYears(),
+                request.getConsultationFee()
+        );
+
+        return doctorRepository.save(doctor);
+    }
+
+    public DoctorProfile getDoctorById(Long doctorId) {
+        return doctorRepository.findById(doctorId)
+                .orElseThrow(() -> new BusinessRuleException("Doctor not found."));
+    }
+
+    public DoctorProfile getDoctorByUserId(Long userId) {
+        return doctorRepository.findByUser_UserId(userId)
+                .orElseThrow(() -> new BusinessRuleException("Doctor profile not found for this user."));
+    }
+
+    public List<DoctorProfile> getAllDoctors() {
+        return doctorRepository.findAll();
+    }
+}
+
+====================================================================
+FILE: service/PatientService.java  (main/java/com/virtusa/service/PatientService.java)
+====================================================================
+
+package com.virtusa.service;
+
+import com.virtusa.dto.PatientRegistrationRequest;
+import com.virtusa.exception.BusinessRuleException;
+import com.virtusa.exception.ValidationException;
+import com.virtusa.model.PatientProfile;
+import com.virtusa.model.User;
+import com.virtusa.model.enums.Role;
+import com.virtusa.repository.PatientRepository;
+import com.virtusa.repository.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+public class PatientService {
+
+    private final PatientRepository patientRepository;
+    private final UserRepository userRepository;
+    private final UserService userService;
+
+    public PatientService(PatientRepository patientRepository,
+                          UserRepository userRepository,
+                          UserService userService) {
+        this.patientRepository = patientRepository;
+        this.userRepository = userRepository;
+        this.userService = userService;
+    }
+
+    @Transactional
+    public PatientProfile selfRegisterPatient(PatientRegistrationRequest request) {
+        if (request == null) {
+            throw new ValidationException("Registration details are required.");
+        }
+
+        User user = userService.registerUser(
+                request.getUsername(),
+                request.getEmail(),
+                request.getPassword(),
+                Role.PATIENT
+        );
+
+        PatientProfile patient = new PatientProfile(
+                user,
+                request.getFullName(),
+                request.getDateOfBirth(),
+                request.getGender(),
+                request.getPhone(),
+                request.getAddress(),
+                request.getEmergencyContactName(),
+                request.getEmergencyContactPhone()
+        );
+
+        return patientRepository.save(patient);
+    }
+
+    public PatientProfile registerPatient(PatientProfile patient) {
+        if (patient == null) {
+            throw new ValidationException("Patient cannot be null.");
+        }
+
+        User user = userRepository.findById(patient.getUser().getUserId())
+                .orElseThrow(() -> new BusinessRuleException("User account not found."));
+
+        if (!user.hasRole(Role.PATIENT)) {
+            throw new BusinessRuleException("User does not have the PATIENT role.");
+        }
+
+        if (patientRepository.findByUser_UserId(user.getUserId()).isPresent()) {
+            throw new BusinessRuleException("User already has a patient profile.");
+        }
+
+        return patientRepository.save(patient);
+    }
+
+    public PatientProfile getPatientById(Long patientId) {
+        return patientRepository.findById(patientId)
+                .orElseThrow(() -> new BusinessRuleException("Patient not found."));
+    }
+
+    public PatientProfile getPatientByUserId(Long userId) {
+        return patientRepository.findByUser_UserId(userId)
+                .orElseThrow(() -> new BusinessRuleException("Patient profile not found for this user."));
+    }
+
+    public List<PatientProfile> getAllPatients() {
+        return patientRepository.findAll();
+    }
+}
+
+====================================================================
+FILE: service/PaymentService.java  (main/java/com/virtusa/service/PaymentService.java)
+====================================================================
+
+package com.virtusa.service;
+
+import com.virtusa.dto.PaymentRequest;
+import com.virtusa.exception.BusinessRuleException;
+import com.virtusa.exception.ValidationException;
+import com.virtusa.model.Bill;
+import com.virtusa.model.Payment;
+import com.virtusa.model.enums.BillStatus;
+import com.virtusa.model.enums.PaymentStatus;
+import com.virtusa.repository.BillRepository;
+import com.virtusa.repository.PaymentRepository;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+@Service
+public class PaymentService {
+
+    private final PaymentRepository paymentRepository;
+    private final BillRepository billRepository;
+
+    public PaymentService(PaymentRepository paymentRepository, BillRepository billRepository) {
+        this.paymentRepository = paymentRepository;
+        this.billRepository = billRepository;
+    }
+
+    public Payment recordPayment(PaymentRequest request) {
+        Bill bill = billRepository.findById(request.getBillId())
+                .orElseThrow(() -> new BusinessRuleException("Bill not found."));
+
+        if (bill.getBillStatus() != BillStatus.ISSUED) {
+            throw new BusinessRuleException("Payments can only be made against issued bills.");
+        }
+
+        BigDecimal amount = request.getAmount();
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ValidationException("Payment amount must be greater than zero.");
+        }
+
+        if (request.getPaymentMethod() == null) {
+            throw new ValidationException("Payment method cannot be null.");
+        }
+
+        BigDecimal paidAmount = getTotalPaid(request.getBillId());
+        BigDecimal outstandingAmount = bill.getTotalAmount().subtract(paidAmount);
+
+        if (amount.compareTo(outstandingAmount) > 0) {
+            throw new BusinessRuleException("Payment exceeds the outstanding bill amount.");
+        }
+
+        Payment payment = new Payment(bill, amount, request.getPaymentMethod(), request.getTransactionReference());
+        payment.setPaymentStatus(PaymentStatus.SUCCESS); // Simulated payment
+        return paymentRepository.save(payment);
+    }
+
+    public BigDecimal getTotalPaid(Long billId) {
+        return paymentRepository.findByBill_BillId(billId).stream()
+                .filter(p -> p.getPaymentStatus() == PaymentStatus.SUCCESS)
+                .map(Payment::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    public BigDecimal getOutstandingAmount(Long billId) {
+        Bill bill = billRepository.findById(billId)
+                .orElseThrow(() -> new BusinessRuleException("Bill not found."));
+        return bill.getTotalAmount().subtract(getTotalPaid(billId));
+    }
+
+    public List<Payment> getPaymentsForBill(Long billId) {
+        return paymentRepository.findByBill_BillId(billId);
+    }
+}
+
+====================================================================
+FILE: service/ScheduleService.java  (main/java/com/virtusa/service/ScheduleService.java)
+====================================================================
+
+package com.virtusa.service;
+
+import com.virtusa.exception.BusinessRuleException;
+import com.virtusa.exception.ValidationException;
+import com.virtusa.model.DoctorProfile;
+import com.virtusa.model.DoctorSchedule;
+import com.virtusa.model.ScheduleException;
+import com.virtusa.model.enums.ScheduleExceptionType;
+import com.virtusa.repository.DoctorRepository;
+import com.virtusa.repository.DoctorScheduleRepository;
+import com.virtusa.repository.ScheduleExceptionRepository;
+import org.springframework.stereotype.Service;
+
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.List;
+
+@Service
+public class ScheduleService {
+
+    private final DoctorRepository doctorRepository;
+    private final DoctorScheduleRepository scheduleRepository;
+    private final ScheduleExceptionRepository exceptionRepository;
+
+    public ScheduleService(DoctorRepository doctorRepository,
+                           DoctorScheduleRepository scheduleRepository,
+                           ScheduleExceptionRepository exceptionRepository) {
+        this.doctorRepository = doctorRepository;
+        this.scheduleRepository = scheduleRepository;
+        this.exceptionRepository = exceptionRepository;
+    }
+
+    public DoctorSchedule addSchedule(Long doctorId, DoctorSchedule schedule) {
+        if (schedule == null) {
+            throw new ValidationException("Schedule cannot be null.");
+        }
+
+        DoctorProfile doctor = doctorRepository.findById(doctorId)
+                .orElseThrow(() -> new BusinessRuleException("Doctor not found."));
+
+        if (schedule.getMaxAppointments() <= 0) {
+            throw new ValidationException("Max appointments must be greater than zero.");
+        }
+
+        if (!schedule.getStartTime().isBefore(schedule.getEndTime())) {
+            throw new ValidationException("End time must be after start time.");
+        }
+
+        List<DoctorSchedule> existingSchedules = scheduleRepository.findByDoctor_DoctorId(doctorId);
+        for (DoctorSchedule existing : existingSchedules) {
+            if (!existing.isActive() || existing.getDayOfWeek() != schedule.getDayOfWeek()) {
+                continue;
+            }
+            boolean overlaps = schedule.getStartTime().isBefore(existing.getEndTime())
+                    && schedule.getEndTime().isAfter(existing.getStartTime());
+            if (overlaps) {
+                throw new BusinessRuleException("Schedule overlaps with an existing schedule.");
+            }
+        }
+
+        schedule.setDoctor(doctor);
+        schedule.setActive(true);
+        return scheduleRepository.save(schedule);
+    }
+
+    public void deactivateSchedule(Long scheduleId, Long doctorId) {
+        DoctorSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new BusinessRuleException("Schedule not found."));
+
+        if (!schedule.getDoctor().getDoctorId().equals(doctorId)) {
+            throw new BusinessRuleException("Schedule does not belong to this doctor.");
+        }
+
+        schedule.setActive(false);
+        scheduleRepository.save(schedule);
+    }
+
+    public ScheduleException addScheduleException(Long doctorId, ScheduleException exception) {
+        if (exception == null) {
+            throw new ValidationException("Schedule exception cannot be null.");
+        }
+
+        DoctorProfile doctor = doctorRepository.findById(doctorId)
+                .orElseThrow(() -> new BusinessRuleException("Doctor not found."));
+
+        if (exception.getExceptionDate().isBefore(LocalDate.now())) {
+            throw new ValidationException("Schedule exception date cannot be in the past.");
+        }
+
+        DayOfWeek day = exception.getExceptionDate().getDayOfWeek();
+        List<DoctorSchedule> daySchedules = scheduleRepository.findByDoctor_DoctorId(doctorId).stream()
+                .filter(DoctorSchedule::isActive)
+                .filter(s -> s.getDayOfWeek() == day)
+                .toList();
+
+        if (exception.getExceptionType() == ScheduleExceptionType.UNAVAILABLE
+                || exception.getExceptionType() == ScheduleExceptionType.HALF_DAY) {
+            if (daySchedules.isEmpty()) {
+                throw new BusinessRuleException("Doctor does not have a regular schedule on " + day + ".");
+            }
+        }
+
+        if (exception.getExceptionType() == ScheduleExceptionType.HALF_DAY) {
+            long totalMinutes = daySchedules.stream()
+                    .mapToLong(s -> Duration.between(s.getStartTime(), s.getEndTime()).toMinutes())
+                    .sum();
+
+            if (totalMinutes <= 240) {
+                throw new BusinessRuleException(
+                        "Doctor already works 4 hours or less on " + day
+                                + ". Use UNAVAILABLE (full leave) instead of HALF_DAY."
+                );
+            }
+        }
+
+        if (exception.getExceptionType() == ScheduleExceptionType.AVAILABLE_OVERRIDE) {
+            if (exception.getOverrideCapacity() == null || exception.getOverrideCapacity() <= 0) {
+                throw new ValidationException(
+                        "An availability override must specify a positive max appointment count."
+                );
+            }
+        }
+
+        exception.setDoctor(doctor);
+        return exceptionRepository.save(exception);
+    }
+
+    public List<DoctorSchedule> getSchedulesByDoctorId(Long doctorId) {
+        return scheduleRepository.findByDoctor_DoctorId(doctorId);
+    }
+
+    public List<ScheduleException> getExceptionsByDoctorId(Long doctorId) {
+        return exceptionRepository.findByDoctor_DoctorId(doctorId);
+    }
+}
+
+====================================================================
+FILE: service/SpecializationService.java  (main/java/com/virtusa/service/SpecializationService.java)
+====================================================================
+
+package com.virtusa.service;
+
+import com.virtusa.exception.BusinessRuleException;
+import com.virtusa.exception.ValidationException;
+import com.virtusa.model.Specialization;
+import com.virtusa.repository.SpecializationRepository;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+
+@Service
+public class SpecializationService {
+
+    private final SpecializationRepository specializationRepository;
+
+    public SpecializationService(SpecializationRepository specializationRepository) {
+        this.specializationRepository = specializationRepository;
+    }
+
+    public Specialization addSpecialization(String name, String description) {
+        if (name == null || name.isBlank()) {
+            throw new ValidationException("Specialization name is required.");
+        }
+
+        if (specializationRepository.existsByName(name)) {
+            throw new BusinessRuleException("Specialization already exists.");
+        }
+
+        Specialization specialization = new Specialization(name, description);
+        return specializationRepository.save(specialization);
+    }
+
+    public Specialization getById(Long specializationId) {
+        return specializationRepository.findById(specializationId)
+                .orElseThrow(() -> new BusinessRuleException("Specialization not found."));
+    }
+
+    public List<Specialization> getAllSpecializations() {
+        return specializationRepository.findAll();
+    }
+}
+
+====================================================================
+FILE: service/UserService.java  (main/java/com/virtusa/service/UserService.java)
+====================================================================
+
+package com.virtusa.service;
+
+import com.virtusa.exception.BusinessRuleException;
+import com.virtusa.exception.ValidationException;
+import com.virtusa.model.User;
+import com.virtusa.model.enums.AccountStatus;
+import com.virtusa.model.enums.Role;
+import com.virtusa.repository.UserRepository;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+
+@Service
+public class UserService {
+
+    private final UserRepository userRepository;
+    private final BCryptPasswordEncoder passwordEncoder;
+
+    public UserService(UserRepository userRepository) {
+        this.userRepository = userRepository;
+        this.passwordEncoder = new BCryptPasswordEncoder();
+    }
+
+    public User registerUser(String username, String email, String rawPassword, Role role) {
+        if (username == null || username.isBlank() || email == null || email.isBlank()
+                || rawPassword == null || rawPassword.isBlank() || role == null) {
+            throw new ValidationException("Username, email, password, and role are required.");
+        }
+
+        if (userRepository.existsByUsername(username)) {
+            throw new BusinessRuleException("Username already exists.");
+        }
+
+        if (userRepository.existsByEmail(email)) {
+            throw new BusinessRuleException("Email already exists.");
+        }
+
+        String hash = passwordEncoder.encode(rawPassword);
+        User user = new User(username, email, hash, role);
+        return userRepository.save(user);
+    }
+
+    public User authenticate(String username, String rawPassword) {
+        if (username == null || username.isBlank() || rawPassword == null || rawPassword.isBlank()) {
+            throw new ValidationException("Username and password are required.");
+        }
+
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new BusinessRuleException("Invalid username or password."));
+
+        if (!passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
+            throw new BusinessRuleException("Invalid username or password.");
+        }
+
+        if (user.getAccountStatus() != AccountStatus.ACTIVE) {
+            throw new BusinessRuleException("Your account is not active.");
+        }
+
+        return user;
+    }
+
+    public User getUserById(Long userId) {
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new BusinessRuleException("User not found."));
+    }
+
+    public List<User> getAllUsers() {
+        return userRepository.findAll();
+    }
+
+    public User addRole(Long userId, Role role) {
+        User user = getUserById(userId);
+        user.addRole(role);
+        return userRepository.save(user);
+    }
+
+    public User deactivateUser(Long userId) {
+        User user = getUserById(userId);
+        user.setAccountStatus(AccountStatus.INACTIVE);
+        return userRepository.save(user);
+    }
+}
+
+====================================================================
+FILE: virtusa/HospitalManagementAppTest.java  (test/java/com/virtusa/HospitalManagementAppTest.java)
+====================================================================
+
+package com.virtusa;
+
+import junit.framework.Test;
+import junit.framework.TestCase;
+import junit.framework.TestSuite;
+
+/**
+ * Unit test for simple App.
+ */
+public class HospitalManagementAppTest
+    extends TestCase
+{
+    /**
+     * Create the test case
+     *
+     * @param testName name of the test case
+     */
+    public HospitalManagementAppTest(String testName )
+    {
+        super( testName );
+    }
+
+    /**
+     * @return the suite of tests being tested
+     */
+    public static Test suite()
+    {
+        return new TestSuite( HospitalManagementAppTest.class );
+    }
+
+    /**
+     * Rigourous Test :-)
+     */
+    public void testApp()
+    {
+        assertTrue( true );
+    }
+}
+
+

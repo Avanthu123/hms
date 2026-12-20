@@ -1,0 +1,1053 @@
+import { useEffect, useState } from "react";
+import {
+  addSpecialization,
+  createDoctor,
+  getAllAppointments,
+  getAllDoctors,
+  getAllSpecializations,
+  getAllUsers,
+} from "../api/hmsApi";
+
+export const AdminDashboard = () => {
+  const [specializations, setSpecializations] = useState([]);
+  const [doctors, setDoctors] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+
+  // Add Specialization form
+  const [specName, setSpecName] = useState("");
+  const [specDesc, setSpecDesc] = useState("");
+
+  // Add Doctor form (matches common DoctorRequest fields — adjust if yours differ)
+  const [doctorForm, setDoctorForm] = useState({
+    username: "",
+    email: "",
+    password: "",
+    fullName: "",
+    specializationId: "",
+    licenseNumber: "",
+    qualification: "",
+    experienceYears: "",
+    consultationFee: "",
+    phone: "",
+  });
+
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const loadData = async () => {
+    try {
+      const [specRes, docRes, userRes, apptRes] = await Promise.all([
+        getAllSpecializations(),
+        getAllDoctors(),
+        getAllUsers(),
+        getAllAppointments(),
+      ]);
+      setSpecializations(specRes.data);
+      setDoctors(docRes.data);
+      setUsers(userRes.data);
+      setAppointments(apptRes.data);
+    } catch (err) {
+      setError(err.response?.data?.error || "Failed to load admin data");
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleAddSpecialization = async (e) => {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+
+    try {
+      await addSpecialization(specName, specDesc);
+      setMessage(`Specialization "${specName}" added!`);
+      setSpecName("");
+      setSpecDesc("");
+      loadData();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not add specialization");
+    }
+  };
+
+  const handleDoctorChange = (e) => {
+    setDoctorForm({
+      ...doctorForm,
+      [e.target.name]: e.target.value,
+    });
+  };
+
+  const handleAddDoctor = async (e) => {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+
+    try {
+      await createDoctor({
+        ...doctorForm,
+        specializationId: Number(doctorForm.specializationId),
+        experienceYears: Number(doctorForm.experienceYears),
+        consultationFee: Number(doctorForm.consultationFee),
+      });
+      setMessage(`Doctor "${doctorForm.fullName}" added!`);
+      setDoctorForm({
+        username: "",
+        email: "",
+        password: "",
+        fullName: "",
+        specializationId: "",
+        licenseNumber: "",
+        qualification: "",
+        experienceYears: "",
+        consultationFee: "",
+        phone: "",
+      });
+      loadData();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not add doctor");
+    }
+  };
+
+  return (
+    <div style={{ padding: "20px" }}>
+      <h2>Admin Dashboard</h2>
+      {error && <p style={{ color: "red" }}>{error}</p>}
+      {message && <p style={{ color: "green" }}>{message}</p>}
+
+      {/* Quick counts */}
+      <div style={{ display: "flex", gap: "16px", marginBottom: "20px" }}>
+        <div style={{ border: "1px solid #ccc", padding: "12px" }}>
+          <strong>Specializations:</strong> {specializations.length}
+        </div>
+        <div style={{ border: "1px solid #ccc", padding: "12px" }}>
+          <strong>Doctors:</strong> {doctors.length}
+        </div>
+        <div style={{ border: "1px solid #ccc", padding: "12px" }}>
+          <strong>Users:</strong> {users.length}
+        </div>
+        <div style={{ border: "1px solid #ccc", padding: "12px" }}>
+          <strong>Appointments:</strong> {appointments.length}
+        </div>
+      </div>
+
+      {/* Add Specialization */}
+      <h3>Add Specialization</h3>
+      <form
+        onSubmit={handleAddSpecialization}
+        style={{ display: "flex", gap: "10px", marginBottom: "24px", flexWrap: "wrap" }}
+      >
+        <input
+          placeholder="Name (e.g. Cardiology)"
+          value={specName}
+          onChange={(e) => setSpecName(e.target.value)}
+          required
+        />
+        <input
+          placeholder="Description"
+          value={specDesc}
+          onChange={(e) => setSpecDesc(e.target.value)}
+        />
+        <button type="submit">Add Specialization</button>
+      </form>
+
+      {/* Add Doctor */}
+      <h3>Add Doctor</h3>
+      <form
+        onSubmit={handleAddDoctor}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "8px",
+          maxWidth: "360px",
+          marginBottom: "24px",
+        }}
+      >
+        <input name="username" placeholder="Username" value={doctorForm.username} onChange={handleDoctorChange} required />
+        <input name="email" type="email" placeholder="Email" value={doctorForm.email} onChange={handleDoctorChange} required />
+        <input name="password" type="password" placeholder="Password" value={doctorForm.password} onChange={handleDoctorChange} required />
+        <input name="fullName" placeholder="Full Name" value={doctorForm.fullName} onChange={handleDoctorChange} required />
+        <select
+          name="specializationId"
+          value={doctorForm.specializationId}
+          onChange={handleDoctorChange}
+          required
+        >
+          <option value="">Select Specialization</option>
+          {specializations.map((s) => (
+            <option key={s.specializationId} value={s.specializationId}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+        <input name="licenseNumber" placeholder="License Number" value={doctorForm.licenseNumber} onChange={handleDoctorChange} required />
+        <input name="qualification" placeholder="Qualification (e.g. MBBS, MD)" value={doctorForm.qualification} onChange={handleDoctorChange} required />
+        <input name="experienceYears" type="number" placeholder="Experience (years)" value={doctorForm.experienceYears} onChange={handleDoctorChange} required />
+        <input name="consultationFee" type="number" placeholder="Consultation Fee (₹)" value={doctorForm.consultationFee} onChange={handleDoctorChange} required />
+        <input name="phone" placeholder="Phone" value={doctorForm.phone} onChange={handleDoctorChange} required />
+        <button type="submit">Add Doctor</button>
+      </form>
+
+      {/* Doctors List */}
+      <h3>Doctors</h3>
+      {doctors.length === 0 ? (
+        <p>No doctors added yet.</p>
+      ) : (
+        <table border="1" cellPadding="8" style={{ borderCollapse: "collapse", width: "100%" }}>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Specialization</th>
+              <th>Qualification</th>
+              <th>Experience</th>
+              <th>Fee</th>
+            </tr>
+          </thead>
+          <tbody>
+            {doctors.map((doc) => (
+              <tr key={doc.doctorId}>
+                <td>{doc.doctorId}</td>
+                <td>{doc.fullName}</td>
+                <td>{doc.specialization?.name}</td>
+                <td>{doc.qualification}</td>
+                <td>{doc.experienceYears} yrs</td>
+                <td>₹{doc.consultationFee}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+};
+
+import { useEffect, useState } from "react";
+import {
+  getAppointmentsByDoctor,
+  getDoctorByUserId,
+  updateAppointmentStatus,
+} from "../api/hmsApi";
+import { useAuth } from "../context/AuthContext";
+
+export const DoctorDashboard = () => {
+  const { user } = useAuth();
+
+  const [doctor, setDoctor] = useState(null);
+  const [appointments, setAppointments] = useState([]);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const loadAppointments = async () => {
+    try {
+      const docRes = await getDoctorByUserId(user.userId);
+      setDoctor(docRes.data);
+
+      const apptRes = await getAppointmentsByDoctor(docRes.data.doctorId);
+      setAppointments(apptRes.data);
+    } catch (err) {
+      setError(err.response?.data?.error || "Failed to load doctor dashboard");
+    }
+  };
+
+  useEffect(() => {
+    loadAppointments();
+  }, [user.userId]);
+
+  const handleStatusChange = async (appointmentId, newStatus) => {
+    setError("");
+    setMessage("");
+
+    try {
+      await updateAppointmentStatus(appointmentId, doctor.doctorId, newStatus);
+      setMessage(`Appointment updated to ${newStatus}.`);
+      loadAppointments();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not update appointment status");
+    }
+  };
+
+  return (
+    <div style={{ padding: "20px" }}>
+      <h2>Doctor Dashboard</h2>
+      {doctor && (
+        <p>
+          <strong>{doctor.fullName}</strong> — {doctor.specialization?.name}
+        </p>
+      )}
+
+      {error && <p>{error}</p>}
+      {message && <p>{message}</p>}
+
+      <h3>My Appointments</h3>
+      {appointments.length === 0 ? (
+        <p>No appointments scheduled yet.</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Token #</th>
+              <th>Patient</th>
+              <th>Date</th>
+              <th>Reason</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {appointments.map((appt) => (
+              <tr key={appt.appointmentId}>
+                <td>{appt.tokenNumber}</td>
+                <td>{appt.patient?.fullName || appt.patientId}</td>
+                <td>{appt.appointmentDate}</td>
+                <td>{appt.reason}</td>
+                <td>{appt.status}</td>
+                <td>
+                  {appt.status !== "CANCELLED" && appt.status !== "COMPLETED" && (
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      {appt.status !== "CONFIRMED" && (
+                        <button
+                          onClick={() => handleStatusChange(appt.appointmentId, "CONFIRMED")}
+                        >
+                          Confirm
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleStatusChange(appt.appointmentId, "COMPLETED")}
+                      >
+                        Complete
+                      </button>
+                      <button
+                        onClick={() => handleStatusChange(appt.appointmentId, "CANCELLED")}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+};
+
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  bookAppointment,
+  getDoctorById,
+  getDoctorQuota,
+  getDoctorSchedules,
+  getPatientByUserId,
+} from "../api/hmsApi";
+import { useAuth } from "../context/AuthContext";
+
+export const DoctorDetailPage = () => {
+  const { doctorId } = useParams();
+  const { user, hasRole } = useAuth();
+  const navigate = useNavigate();
+
+  const today = new Date().toISOString().split("T")[0];
+
+  const [doctor, setDoctor] = useState(null);
+  const [schedules, setSchedules] = useState([]);
+  const [selectedDate, setSelectedDate] = useState(today);
+  const [quota, setQuota] = useState(null);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  // Load doctor details (and schedules if logged in)
+  useEffect(() => {
+    const fetchDoctorInfo = async () => {
+      try {
+        const docRes = await getDoctorById(doctorId);
+        setDoctor(docRes.data);
+
+        if (user) {
+          const schedRes = await getDoctorSchedules(doctorId);
+          setSchedules(schedRes.data);
+        }
+      } catch (err) {
+        setError(err.response?.data?.error || "Failed to load doctor details");
+      }
+    };
+
+    fetchDoctorInfo();
+  }, [doctorId, user]);
+
+  // Fetch live availability whenever doctorId or selectedDate changes
+  useEffect(() => {
+    if (!user || !selectedDate) return;
+
+    const fetchQuota = async () => {
+      try {
+        const res = await getDoctorQuota(doctorId, selectedDate);
+        setQuota(res.data);
+      } catch (err) {
+        setQuota(null);
+      }
+    };
+
+    fetchQuota();
+
+  }, [doctorId, selectedDate, user]);
+
+  const handleBook = async (e) => {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+
+    try {
+      const patientRes = await getPatientByUserId(user.userId);
+      const patientId = patientRes.data.patientId;
+
+      const bookingData = {
+        patientId: patientId,
+        doctorId: Number(doctorId),
+        appointmentDate: selectedDate,
+        reason: reason,
+        bookedByUserId: user.userId,
+      };
+
+      const res = await bookAppointment(bookingData);
+      setMessage(
+        `Appointment booked! Token #${res.data.tokenNumber} for ${res.data.appointmentDate}`
+      );
+      setReason("");
+
+      // Refresh remaining quota after booking
+      const updatedQuota = await getDoctorQuota(doctorId, selectedDate);
+      setQuota(updatedQuota.data);
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not book appointment");
+    }
+  };
+
+  if (!doctor) {
+    return <p>{error || "Loading doctor..."}</p>;
+  }
+
+  return (
+    <div>
+      <button onClick={() => navigate("/doctors")}>← Back to Doctors</button>
+
+      <h2>{doctor.fullName}</h2>
+      <p><strong>Specialization:</strong> {doctor.specialization?.name}</p>
+      <p><strong>Qualification:</strong> {doctor.qualification}</p>
+      <p><strong>Experience:</strong> {doctor.experienceYears} years</p>
+      <p><strong>Consultation Fee:</strong> ₹{doctor.consultationFee}</p>
+
+      <hr />
+
+      {!user ? (
+        <div>
+          <p>Please log in as a patient to view schedules and book a token.</p>
+          <button onClick={() => navigate("/login")}>Go to Login</button>
+        </div>
+      ) : (
+        <>
+          <h3>Weekly Schedule</h3>
+          {schedules.length === 0 ? (
+            <p>No schedule listed.</p>
+          ) : (
+            <ul>
+              {schedules.map((s) => (
+                <li key={s.scheduleId}>
+                  {s.dayOfWeek}: {s.startTime} - {s.endTime} (Daily Quota: {s.maxPatients})
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {hasRole("PATIENT") && (
+            <>
+              <h3>Book a Token</h3>
+              {error && <p>{error}</p>}
+              {message && <p>{message}</p>}
+
+              <form onSubmit={() => handleBook()}>
+                <label>
+                  Select Date:
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    min={today}
+                    onChange={(e) => setSelectedDate(e.target.value)}
+                    required
+                  />
+                </label>
+
+                {quota !== null && (
+                  <p>
+                    <strong>Remaining Quota:</strong>{" "}{quota}
+                  </p>
+                )}
+
+                <input
+                  type="text"
+                  placeholder="Reason for visit"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  required
+                />
+
+                <button type="submit">Book Appointment</button>
+              </form>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+};
+
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { getAllDoctors } from "../api/hmsApi";
+
+export const DoctorsPage = () => {
+  const [doctors, setDoctors] = useState([]);
+  const [error, setError] = useState("");
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const fetchDoctors = async () => {
+      try {
+        const response = await getAllDoctors();
+        setDoctors(response.data);
+      } catch (err) {
+        setError(err.response?.data?.error || "Failed to load doctors");
+      }
+    };
+
+    fetchDoctors();
+  }, []);
+
+  return (
+    <div>
+      <h2>Available Doctors</h2>
+      {error && <p>{error}</p>}
+
+      {doctors.length === 0 && !error && <p>No doctors found yet.</p>}
+
+      <div>
+        {doctors.map((doctor) => (
+          <div key={doctor.doctorId}>
+            <h3>{doctor.fullName}</h3>
+            <p>
+              <strong>Specialization:</strong>{" "}
+              {doctor.specialization?.name || "General"}
+            </p>
+            <p>
+              <strong>Qualification:</strong> {doctor.qualification}
+            </p>
+            <p>
+              <strong>Experience:</strong> {doctor.experienceYears} years
+            </p>
+            <p>
+              <strong>Fee:</strong> ₹{doctor.consultationFee}
+            </p>
+            <button onClick={() => navigate(`/doctors/${doctor.doctorId}`)}>
+              View & Book Appointment
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+import { useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
+import { loginUser } from "../api/hmsApi";
+import { useAuth } from "../context/AuthContext";
+
+export const LoginPage = () => {
+    const [username, setUsername] = useState("");
+    const [password, setPassword] = useState("");
+    const [error, setError] = useState("");
+
+    const { login } = useAuth();
+    const navigate = useNavigate();
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setError("");
+
+        try {
+            const response = await loginUser({ username, password });
+            const data = response.data;
+
+            login(data);
+
+            if (data.roles.includes("ADMIN")) {
+                navigate("/admin");
+            } else if (data.roles.includes("DOCTOR")) {
+                navigate("/doctor");
+            } else {
+                navigate("/patient");
+            }
+        } catch (err) {
+            setError(err.response?.data?.error || "Invalid username or password");
+        }
+    };
+
+    return (
+        <div>
+        <h2>Login</h2>
+        {error && <p>{error}</p>}
+
+        <form onSubmit={handleSubmit}>
+            <input
+            type="text"
+            placeholder="Username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            />
+            <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            />
+            <button type="submit">Login</button>
+        </form>
+
+        <p>
+            New patient? <Link to="/register">Register here</Link>
+        </p>
+        </div>
+    );
+}
+
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  cancelAppointment,
+  getAppointmentsByPatient,
+  getPatientByUserId,
+  rescheduleAppointment,
+} from "../api/hmsApi";
+import { useAuth } from "../context/AuthContext";
+
+export const PatientDashboard = () => {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const [appointments, setAppointments] = useState([]);
+  const [newDates, setNewDates] = useState({});
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const loadAppointments = async () => {
+    try {
+      const patientRes = await getPatientByUserId(user.userId);
+      const patientId = patientRes.data.patientId;
+      const res = await getAppointmentsByPatient(patientId);
+      setAppointments(res.data);
+    } catch (err) {
+      setError(err.response?.data?.error || "Failed to load appointments");
+    }
+  };
+
+  useEffect(() => {
+    loadAppointments();
+  }, [user.userId]);
+
+  const handleCancel = async (appointmentId) => {
+    setError("");
+    setMessage("");
+    try {
+      await cancelAppointment(appointmentId, "Cancelled by patient");
+      setMessage("Appointment cancelled.");
+      loadAppointments();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not cancel appointment");
+    }
+  };
+
+  const handleReschedule = async (appointmentId) => {
+    const newDate = newDates[appointmentId];
+    if (!newDate) {
+      setError("Please select a new date first.");
+      return;
+    }
+
+    setError("");
+    setMessage("");
+    try {
+      await rescheduleAppointment(appointmentId, newDate);
+      setMessage("Appointment rescheduled!");
+      loadAppointments();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not reschedule appointment");
+    }
+  };
+
+  return (
+    <div style={{ padding: "20px" }}>
+      <h2>Patient Dashboard</h2>
+      <button onClick={() => navigate("/doctors")}>+ Book New Appointment</button>
+
+      {error && <p style={{ color: "red" }}>{error}</p>}
+      {message && <p style={{ color: "green" }}>{message}</p>}
+
+      <h3>My Appointments</h3>
+      {appointments.length === 0 ? (
+        <p>You have no appointments yet.</p>
+      ) : (
+        <table border="1" cellPadding="8" style={{ borderCollapse: "collapse", width: "100%" }}>
+          <thead>
+            <tr>
+              <th>Token #</th>
+              <th>Doctor</th>
+              <th>Date</th>
+              <th>Reason</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {appointments.map((appt) => (
+              <tr key={appt.appointmentId}>
+                <td>{appt.tokenNumber}</td>
+                <td>{appt.doctor?.fullName || appt.doctorId}</td>
+                <td>{appt.appointmentDate}</td>
+                <td>{appt.reason}</td>
+                <td>{appt.status}</td>
+                <td>
+                  {appt.status !== "CANCELLED" && appt.status !== "COMPLETED" && (
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      <input
+                        type="date"
+                        value={newDates[appt.appointmentId] || ""}
+                        onChange={(e) =>
+                          setNewDates({
+                            ...newDates,
+                            [appt.appointmentId]: e.target.value,
+                          })
+                        }
+                      />
+                      <button onClick={() => handleReschedule(appt.appointmentId)}>
+                        Reschedule
+                      </button>
+                      <button onClick={() => handleCancel(appt.appointmentId)}>
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+};
+
+import { useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
+import { registerPatient } from "../api/hmsApi";
+
+export const RegisterPage = () => {
+  const [formData, setFormData] = useState({
+    username: "",
+    email: "",
+    password: "",
+    fullName: "",
+    dateOfBirth: "",
+    gender: "MALE",
+    phone: "",
+    address: "",
+    emergencyContactName: "",
+    emergencyContactPhone: "",
+  });
+
+  const [error, setError] = useState("");
+  const navigate = useNavigate();
+
+  const handleChange = (e) => {
+    setFormData({
+      ...formData,
+      [e.target.name]: e.target.value,
+    });
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+
+    try {
+      await registerPatient(formData);
+      alert("Registration successful! Please log in.");
+      navigate("/login");
+    } catch (err) {
+      setError(err.response?.data?.error || "Registration failed");
+    }
+  };
+
+  return (
+    <div>
+      <h2>Patient Registration</h2>
+      {error && <p>{error}</p>}
+
+      <form onSubmit={handleSubmit}>
+        <input name="username" placeholder="Username" value={formData.username} onChange={handleChange} required />
+        <input name="email" type="email" placeholder="Email" value={formData.email} onChange={handleChange} required />
+        <input name="password" type="password" placeholder="Password" value={formData.password} onChange={handleChange} required />
+        <input name="fullName" placeholder="Full Name" value={formData.fullName} onChange={handleChange} required />
+        <input name="dateOfBirth" type="date" value={formData.dateOfBirth} onChange={handleChange} required />
+        <select name="gender" value={formData.gender} onChange={handleChange}>
+          <option value="MALE">Male</option>
+          <option value="FEMALE">Female</option>
+          <option value="OTHER">Other</option>
+        </select>
+        <input name="phone" placeholder="Phone" value={formData.phone} onChange={handleChange} required />
+        <input name="address" placeholder="Address" value={formData.address} onChange={handleChange} />
+        <input name="emergencyContactName" placeholder="Emergency Contact Name" value={formData.emergencyContactName} onChange={handleChange} />
+        <input name="emergencyContactPhone" placeholder="Emergency Contact Phone" value={formData.emergencyContactPhone} onChange={handleChange} />
+        <button type="submit">Register</button>
+      </form>
+
+      <p>
+        Already have an account? <Link to="/login">Login here</Link>
+      </p>
+    </div>
+  );
+};
+
+import { createContext, useContext, useState } from "react";
+
+const AuthContext = createContext(null);
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(() => {
+    const saved = localStorage.getItem("hms_user");
+    return saved ? JSON.parse(saved) : null;
+  });
+
+  const [token, setToken] = useState(() => localStorage.getItem("hms_token"));
+
+  const login = (authResponse) => {
+    const userData = {
+      userId: authResponse.userId,
+      username: authResponse.username,
+      email: authResponse.email,
+      roles: authResponse.roles,
+    };
+
+    localStorage.setItem("hms_token", authResponse.token);
+    localStorage.setItem("hms_user", JSON.stringify(userData));
+
+    setToken(authResponse.token);
+    setUser(userData);
+  };
+
+  const logout = () => {
+    localStorage.removeItem("hms_token");
+    localStorage.removeItem("hms_user");
+    setToken(null);
+    setUser(null);
+  };
+
+  const hasRole = (role) => {
+    return user?.roles?.includes(role) || false;
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, token, login, logout, hasRole }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  return useContext(AuthContext);
+}
+
+import { useNavigate } from "react-router-dom"
+import { useAuth } from "../context/AuthContext"
+
+export const Navbar = () => {
+    const {user, logout, hasRole} = useAuth()
+    const navigate = useNavigate();
+
+    const handleLogout = () => {
+        logout();
+        navigate("/login");
+    };
+
+    return (
+        <div>
+            <button onClick={() => navigate("/")}>ABC Hospital</button>
+            {user ? 
+            (
+                <>
+                    <p>Hi, {user.username}</p>
+                    <button
+                    onClick={() => {
+                        hasRole("ADMIN") ? navigate("/admin")
+                        : hasRole("DOCTOR") ? navigate("/doctor")
+                        : navigate("/patient")
+                    }}
+                    >Dashboard</button>
+                    <button onClick={() => handleLogout()}>Logout</button>
+                </>
+            ) :
+            (
+                <>
+                    <button onClick={() => navigate("/login")}>Login</button>
+                    <button onClick={() => navigate("/register")}>Register</button>
+                </>
+            )}
+        </div>
+    )
+}
+
+import { Navigate } from "react-router-dom"
+import { useAuth } from "../context/AuthContext"
+
+export const ProtectedRoute = ({ children, allowedRole }) => {
+
+    const {user, hasRole} = useAuth()
+
+    if (!user) {
+        return (
+            <Navigate replace to="/login"/>
+        )
+    }
+
+    if (allowedRole && !hasRole(allowedRole)) {
+        if (hasRole("ADMIN")) return <Navigate replace to="/admin" />
+        if (hasRole("DOCTOR")) return <Navigate replace to="/doctor" />
+        return <Navigate replace to="/patient" />
+    }
+
+    return children
+}
+
+import axios from "axios";
+
+const api = axios.create({
+  baseURL: "http://localhost:8080/api",
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
+
+// attach JWT token to every request after login
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem("hms_token");
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+
+export const loginUser = (credentials) => api.post("/auth/login", credentials);
+export const registerPatient = (data) => api.post("/auth/register-patient", data);
+
+export const createDoctor = (data) => api.post(`${BASE_URL}/doctors`, data);
+
+export const getAllDoctors = () => api.get("/doctors");
+export const getDoctorById = (doctorId) => api.get(`/doctors/${doctorId}`);
+export const getDoctorByUserId = (userId) => api.get(`/doctors/by-user/${userId}`);
+export const getAllSpecializations = () => api.get("/specializations");
+export const addSpecialization = (name, description) =>
+  api.post("/specializations", null, { params: { name, description } });
+
+export const getPatientByUserId = (userId) => api.get(`/patients/by-user/${userId}`);
+export const getAllUsers = () => api.get("/users");
+
+export const getDoctorSchedules = (doctorId) => api.get(`/schedules/doctor/${doctorId}`);
+
+export const getAllAppointments = () => api.get("/appointments");
+export const getAppointmentsByPatient = (patientId) => api.get(`/appointments/patient/${patientId}`);
+export const getAppointmentsByDoctor = (doctorId) => api.get(`/appointments/doctor/${doctorId}`);
+export const getDoctorQuota = (doctorId, date) =>
+  api.get(`/appointments/doctor/${doctorId}/quota`, { params: { date } });
+export const bookAppointment = (data) => api.post("/appointments", data);
+export const cancelAppointment = (appointmentId, reason) =>
+  api.put(`/appointments/${appointmentId}/cancel`, null, { params: { reason } });
+export const rescheduleAppointment = (appointmentId, newDate) =>
+  api.put(`/appointments/${appointmentId}/reschedule`, null, { params: { newDate } });
+export const updateAppointmentStatus = (appointmentId, doctorId, status) =>
+  api.put(`/appointments/${appointmentId}/status`, null, { params: { doctorId, status } });
+
+export default api;
+
+import { Routes, Route, Navigate } from "react-router-dom";
+import { Navbar } from "./components/Navbar";
+import { ProtectedRoute } from "./components/ProtectedRoute";
+import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
+import { DoctorsPage } from "./pages/DoctorsPage";
+import { DoctorDetailPage } from "./pages/DoctorDetailPage";
+import { PatientDashboard } from "./pages/PatientDashboard";
+import { AdminDashboard } from "./pages/AdminDashboard";
+import { DoctorDashboard } from "./pages/DoctorDashboard";
+
+export default function App() {
+  return (
+    <div>
+      <Navbar />
+
+      <Routes>
+        <Route path="/" element={<Navigate replace to="/doctors" />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+
+        <Route path="/doctors" element={<DoctorsPage />} />
+        <Route path="/doctors/:doctorId" element={<DoctorDetailPage />} />
+
+        <Route
+          path="/patient"
+          element={
+            <ProtectedRoute allowedRole="PATIENT">
+              <PatientDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/doctor"
+          element={
+            <ProtectedRoute allowedRole="DOCTOR">
+              <DoctorDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute allowedRole="ADMIN">
+              <AdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+      </Routes>
+    </div>
+  );
+}
+
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import App from './App.jsx'
+import { BrowserRouter } from 'react-router-dom'
+import { AuthProvider } from './context/AuthContext.jsx'
+
+createRoot(document.getElementById('root')).render(
+  <BrowserRouter>
+    <AuthProvider>
+      <App />
+    </AuthProvider>
+  </BrowserRouter>
+)
