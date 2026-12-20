@@ -362,11 +362,9 @@ export const AdminDashboard = () => {
 
       {/* Directory tabs */}
       <section className="panel">
-        <div className="tabs" role="tablist" aria-label="Hospital records">
+        <div className="tabs">
           <button
             type="button"
-            role="tab"
-            aria-selected={activeTab === "doctors"}
             className={activeTab === "doctors" ? "tab tab-active" : "tab"}
             onClick={() => setActiveTab("doctors")}
           >
@@ -374,8 +372,6 @@ export const AdminDashboard = () => {
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={activeTab === "specializations"}
             className={
               activeTab === "specializations" ? "tab tab-active" : "tab"
             }
@@ -385,8 +381,6 @@ export const AdminDashboard = () => {
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={activeTab === "users"}
             className={activeTab === "users" ? "tab tab-active" : "tab"}
             onClick={() => setActiveTab("users")}
           >
@@ -394,8 +388,6 @@ export const AdminDashboard = () => {
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={activeTab === "appointments"}
             className={activeTab === "appointments" ? "tab tab-active" : "tab"}
             onClick={() => setActiveTab("appointments")}
           >
@@ -422,7 +414,7 @@ export const AdminDashboard = () => {
                 <tbody>
                   {doctors.map((doc) => (
                     <tr key={doc.doctorId}>
-                      <td className="num">#{doc.doctorId}</td>
+                      <td>#{doc.doctorId}</td>
                       <td className="cell-strong">{doc.fullName}</td>
                       <td>
                         <span className="tag">
@@ -430,8 +422,8 @@ export const AdminDashboard = () => {
                         </span>
                       </td>
                       <td>{doc.qualification}</td>
-                      <td className="num">{doc.experienceYears} yrs</td>
-                      <td className="num">₹{doc.consultationFee}</td>
+                      <td>{doc.experienceYears} yrs</td>
+                      <td>₹{doc.consultationFee}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -455,7 +447,7 @@ export const AdminDashboard = () => {
                 <tbody>
                   {specializations.map((spec) => (
                     <tr key={spec.specializationId}>
-                      <td className="num">#{spec.specializationId}</td>
+                      <td>#{spec.specializationId}</td>
                       <td className="cell-strong">{spec.name}</td>
                       <td>{spec.description || "—"}</td>
                     </tr>
@@ -483,7 +475,7 @@ export const AdminDashboard = () => {
                 <tbody>
                   {users.map((u) => (
                     <tr key={u.userId}>
-                      <td className="num">#{u.userId}</td>
+                      <td>#{u.userId}</td>
                       <td className="cell-strong">{u.username}</td>
                       <td>{u.email}</td>
                       <td>
@@ -528,10 +520,10 @@ export const AdminDashboard = () => {
                 <tbody>
                   {appointments.map((appt) => (
                     <tr key={appt.appointmentId}>
-                      <td className="num cell-strong">#{appt.tokenNumber}</td>
+                      <td className="cell-strong">#{appt.tokenNumber}</td>
                       <td>{appt.patient?.fullName || appt.patientId}</td>
                       <td>{appt.doctor?.fullName || appt.doctorId}</td>
-                      <td className="num">{appt.appointmentDate}</td>
+                      <td>{appt.appointmentDate}</td>
                       <td>{appt.reason}</td>
                       <td>
                         <span

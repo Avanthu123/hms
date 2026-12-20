@@ -151,9 +151,9 @@ export const PatientDashboard = () => {
 
                   return (
                     <tr key={appt.appointmentId}>
-                      <td className="num cell-strong">#{appt.tokenNumber}</td>
+                      <td className="cell-strong">#{appt.tokenNumber}</td>
                       <td>{appt.doctor?.fullName || appt.doctorId}</td>
-                      <td className="num">{appt.appointmentDate}</td>
+                      <td>{appt.appointmentDate}</td>
                       <td>{appt.reason}</td>
                       <td>
                         <span

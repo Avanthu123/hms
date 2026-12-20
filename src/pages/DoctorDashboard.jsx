@@ -178,9 +178,9 @@ export const DoctorDashboard = () => {
               <tbody>
                 {appointments.map((appt) => (
                   <tr key={appt.appointmentId}>
-                    <td className="num cell-strong">#{appt.tokenNumber}</td>
+                    <td className="cell-strong">#{appt.tokenNumber}</td>
                     <td>{appt.patient?.fullName || appt.patientId}</td>
-                    <td className="num">{appt.appointmentDate}</td>
+                    <td>{appt.appointmentDate}</td>
                     <td>{appt.reason}</td>
                     <td>
                       <span

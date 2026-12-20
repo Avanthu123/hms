@@ -30,20 +30,11 @@ export const Navbar = () => {
           className="brand-btn"
           onClick={() => navigate("/")}
         >
-          <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-              <path
-                d="M12 5v14M5 12h14"
-                stroke="currentColor"
-                strokeWidth="2.6"
-                strokeLinecap="round"
-              />
-            </svg>
-          </span>
+          <span className="brand-mark">+</span>
           <span className="brand-name">ABC Hospital</span>
         </button>
 
-        <nav className="navbar-actions" aria-label="Main navigation">
+        <nav className="navbar-actions">
           {user ? (
             <>
               <span className="navbar-user">Hi, {user.username}</span>

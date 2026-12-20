@@ -39,7 +39,7 @@ export const DoctorsPage = () => {
 
       <div className="doctors-grid">
         {doctors.map((doctor) => (
-          <article key={doctor.doctorId} className="doctor-card">
+          <div key={doctor.doctorId} className="doctor-card">
             <div className="doctor-card-top">
               <span className="tag">
                 {doctor.specialization?.name || "General"}
@@ -47,20 +47,22 @@ export const DoctorsPage = () => {
               <h2 className="doctor-name">{doctor.fullName}</h2>
             </div>
 
-            <dl className="doctor-details">
-              <div>
-                <dt>Qualification</dt>
-                <dd>{doctor.qualification}</dd>
+            <div className="doctor-details">
+              <div className="doctor-row">
+                <span className="detail-label">Qualification</span>
+                <span className="detail-value">{doctor.qualification}</span>
               </div>
-              <div>
-                <dt>Experience</dt>
-                <dd className="num">{doctor.experienceYears} years</dd>
+              <div className="doctor-row">
+                <span className="detail-label">Experience</span>
+                <span className="detail-value">{doctor.experienceYears} years</span>
               </div>
-              <div>
-                <dt>Fee</dt>
-                <dd className="num fee-value">₹{doctor.consultationFee}</dd>
+              <div className="doctor-row">
+                <span className="detail-label">Fee</span>
+                <span className="detail-value fee-value">
+                  ₹{doctor.consultationFee}
+                </span>
               </div>
-            </dl>
+            </div>
 
             <button
               type="button"
@@ -69,7 +71,7 @@ export const DoctorsPage = () => {
             >
               View & Book Appointment
             </button>
-          </article>
+          </div>
         ))}
       </div>
     </div>

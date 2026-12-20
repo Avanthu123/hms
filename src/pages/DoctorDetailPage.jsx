@@ -149,20 +149,20 @@ export const DoctorDetailPage = () => {
             </span>
             <h1 className="detail-name">{doctor.fullName}</h1>
 
-            <dl className="meta-grid">
+            <div className="meta-grid">
               <div className="meta-item">
-                <dt>Qualification</dt>
-                <dd>{doctor.qualification}</dd>
+                <p className="meta-label">Qualification</p>
+                <p className="meta-value">{doctor.qualification}</p>
               </div>
               <div className="meta-item">
-                <dt>Experience</dt>
-                <dd className="num">{doctor.experienceYears} years</dd>
+                <p className="meta-label">Experience</p>
+                <p className="meta-value">{doctor.experienceYears} years</p>
               </div>
               <div className="meta-item">
-                <dt>Consultation Fee</dt>
-                <dd className="num">₹{doctor.consultationFee}</dd>
+                <p className="meta-label">Consultation Fee</p>
+                <p className="meta-value">₹{doctor.consultationFee}</p>
               </div>
-            </dl>
+            </div>
           </section>
 
           {user && (
@@ -177,10 +177,10 @@ export const DoctorDetailPage = () => {
                   {schedules.map((s) => (
                     <li key={s.scheduleId} className="schedule-item">
                       <span className="schedule-day">{s.dayOfWeek}</span>
-                      <span className="schedule-time num">
+                      <span className="schedule-time">
                         {s.startTime} – {s.endTime}
                       </span>
-                      <span className="schedule-quota num">
+                      <span className="schedule-quota">
                         Daily Quota: {s.maxAppointments}
                       </span>
                     </li>
@@ -191,7 +191,7 @@ export const DoctorDetailPage = () => {
           )}
         </div>
 
-        <aside className="detail-side">
+        <div className="detail-side">
           {!user ? (
             <section className="panel callout-panel">
               <h2 className="panel-title">Ready to book?</h2>
@@ -239,7 +239,7 @@ export const DoctorDetailPage = () => {
                       }
                     >
                       <span>Daily Token Quota</span>
-                      <strong className="num">
+                      <strong>
                         {isUnavailable ? "Unavailable" : quota}
                       </strong>
                     </div>
@@ -272,7 +272,7 @@ export const DoctorDetailPage = () => {
               </section>
             )
           )}
-        </aside>
+        </div>
       </div>
     </div>
   );
