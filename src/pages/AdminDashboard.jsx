@@ -1,13 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   addSpecialization,
+  addUserRole,
+  bookAppointment,
+  cancelAppointment,
   createDoctor,
+  createUser,
+  deactivateUser,
   getAllAppointments,
   getAllDoctors,
+  getAllPatients,
   getAllSpecializations,
   getAllUsers,
+  getDoctorQuota,
+  rescheduleAppointment,
 } from "../api/hmsApi";
-import { formatStatus } from "../utils/date";
+import { ScheduleManager } from "../components/ScheduleManager";
+import { useAuth } from "../context/useAuth";
+import { formatStatus, getTodayLocal } from "../utils/date";
 
 const EMPTY_DOCTOR_FORM = {
   username: "",
@@ -22,9 +32,20 @@ const EMPTY_DOCTOR_FORM = {
   phone: "",
 };
 
+const EMPTY_USER_FORM = {
+  username: "",
+  email: "",
+  password: "",
+  role: "ADMIN",
+};
+
 export const AdminDashboard = () => {
+  const { user } = useAuth();
+  const today = getTodayLocal();
+
   const [specializations, setSpecializations] = useState([]);
   const [doctors, setDoctors] = useState([]);
+  const [patients, setPatients] = useState([]);
   const [users, setUsers] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [activeTab, setActiveTab] = useState("doctors");
@@ -38,19 +59,39 @@ export const AdminDashboard = () => {
   const [doctorForm, setDoctorForm] = useState(EMPTY_DOCTOR_FORM);
   const [submittingDoc, setSubmittingDoc] = useState(false);
 
+  // Create User & Role management state
+  const [userForm, setUserForm] = useState(EMPTY_USER_FORM);
+  const [submittingUser, setSubmittingUser] = useState(false);
+  const [selectedRoles, setSelectedRoles] = useState({});
+  const [busyUserId, setBusyUserId] = useState(null);
+
+  // Admin book appointment for patient state
+  const [bookPatientId, setBookPatientId] = useState("");
+  const [bookDoctorId, setBookDoctorId] = useState("");
+  const [bookDate, setBookDate] = useState(today);
+  const [bookReason, setBookReason] = useState("");
+  const [quota, setQuota] = useState(null);
+  const [booking, setBooking] = useState(false);
+
+  // Admin appointment modify state
+  const [newDates, setNewDates] = useState({});
+  const [busyApptId, setBusyApptId] = useState(null);
+
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
   const fetchAllAdminData = useCallback(async () => {
-    const [specRes, docRes, userRes, apptRes] = await Promise.all([
+    const [specRes, docRes, patientRes, userRes, apptRes] = await Promise.all([
       getAllSpecializations(),
       getAllDoctors(),
+      getAllPatients(),
       getAllUsers(),
       getAllAppointments(),
     ]);
     return {
       specializations: specRes.data,
       doctors: docRes.data,
+      patients: patientRes.data,
       users: userRes.data,
       appointments: apptRes.data,
     };
@@ -61,6 +102,7 @@ export const AdminDashboard = () => {
       const data = await fetchAllAdminData();
       setSpecializations(data.specializations);
       setDoctors(data.doctors);
+      setPatients(data.patients);
       setUsers(data.users);
       setAppointments(data.appointments);
     } catch (err) {
@@ -77,6 +119,7 @@ export const AdminDashboard = () => {
         if (!cancelled) {
           setSpecializations(data.specializations);
           setDoctors(data.doctors);
+          setPatients(data.patients);
           setUsers(data.users);
           setAppointments(data.appointments);
         }
@@ -92,6 +135,33 @@ export const AdminDashboard = () => {
       cancelled = true;
     };
   }, [fetchAllAdminData]);
+
+  // Load daily quota when admin picks doctor & date in booking form
+  useEffect(() => {
+    if (activeTab !== "appointments" || !bookDoctorId || !bookDate) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadQuota = async () => {
+      try {
+        const res = await getDoctorQuota(bookDoctorId, bookDate);
+        if (!cancelled) {
+          setQuota(res.data);
+        }
+      } catch {
+        if (!cancelled) {
+          setQuota(null);
+        }
+      }
+    };
+
+    loadQuota();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, bookDoctorId, bookDate]);
 
   const handleAddSpecialization = async (e) => {
     e.preventDefault();
@@ -143,13 +213,159 @@ export const AdminDashboard = () => {
     }
   };
 
+  const handleUserFormChange = (e) => {
+    setUserForm((prev) => ({
+      ...prev,
+      [e.target.name]: e.target.value,
+    }));
+  };
+
+  const handleCreateUser = async (e) => {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+    setSubmittingUser(true);
+
+    try {
+      await createUser(
+        userForm.username.trim(),
+        userForm.email.trim(),
+        userForm.password,
+        userForm.role
+      );
+      setMessage(`User "${userForm.username.trim()}" created with role ${userForm.role}.`);
+      setUserForm(EMPTY_USER_FORM);
+      await refreshData();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not create user");
+    } finally {
+      setSubmittingUser(false);
+    }
+  };
+
+  const handleAddRole = async (userId) => {
+    const role = selectedRoles[userId] || "ADMIN";
+    setError("");
+    setMessage("");
+    setBusyUserId(userId);
+
+    try {
+      await addUserRole(userId, role);
+      setMessage(`Role ${role} added to user #${userId}.`);
+      await refreshData();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not add role");
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleDeactivateUser = async (targetUser) => {
+    if (!window.confirm(`Deactivate account "${targetUser.username}"?`)) {
+      return;
+    }
+
+    setError("");
+    setMessage("");
+    setBusyUserId(targetUser.userId);
+
+    try {
+      await deactivateUser(targetUser.userId);
+      setMessage(`User "${targetUser.username}" deactivated.`);
+      await refreshData();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not deactivate user");
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleAdminBookAppointment = async (e) => {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+    setBooking(true);
+
+    try {
+      const res = await bookAppointment({
+        patientId: Number(bookPatientId),
+        doctorId: Number(bookDoctorId),
+        bookedByUserId: user.userId,
+        appointmentDate: bookDate,
+        reason: bookReason.trim(),
+      });
+      setMessage(
+        `Appointment booked! Token #${res.data.tokenNumber} for ${res.data.appointmentDate}`
+      );
+      setBookReason("");
+      setBookPatientId("");
+      setBookDoctorId("");
+      setQuota(null);
+      await refreshData();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not book appointment");
+    } finally {
+      setBooking(false);
+    }
+  };
+
+  const handleAdminReschedule = async (appointmentId) => {
+    const newDate = newDates[appointmentId];
+    if (!newDate) {
+      setError("Please select a new date first.");
+      return;
+    }
+
+    setError("");
+    setMessage("");
+    setBusyApptId(appointmentId);
+    try {
+      const res = await rescheduleAppointment(appointmentId, newDate);
+      setMessage(
+        `Appointment rescheduled to ${res.data.appointmentDate} (Token #${res.data.tokenNumber}).`
+      );
+      setNewDates((prev) => {
+        const next = { ...prev };
+        delete next[appointmentId];
+        return next;
+      });
+      await refreshData();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not reschedule appointment");
+    } finally {
+      setBusyApptId(null);
+    }
+  };
+
+  const handleAdminCancel = async (appointmentId) => {
+    if (!window.confirm("Cancel this appointment?")) {
+      return;
+    }
+
+    setError("");
+    setMessage("");
+    setBusyApptId(appointmentId);
+    try {
+      await cancelAppointment(appointmentId, "Cancelled by admin");
+      setMessage("Appointment cancelled.");
+      await refreshData();
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not cancel appointment");
+    } finally {
+      setBusyApptId(null);
+    }
+  };
+
+  const isUnavailable = Boolean(bookDoctorId) && quota === 0;
+
   return (
     <div className="page">
       <div className="page-header">
         <div>
           <h1 className="page-title">Admin Dashboard</h1>
           <p className="page-subtitle">
-            Manage hospital departments, doctors, and clinic records.
+            Manage departments, doctors, patients, users, schedules, and
+            appointments.
           </p>
         </div>
       </div>
@@ -360,7 +576,7 @@ export const AdminDashboard = () => {
         </form>
       </section>
 
-      {/* Directory tabs */}
+      {/* Directory & Management Tabs */}
       <section className="panel">
         <div className="tabs">
           <button
@@ -369,6 +585,20 @@ export const AdminDashboard = () => {
             onClick={() => setActiveTab("doctors")}
           >
             Doctors ({doctors.length})
+          </button>
+          <button
+            type="button"
+            className={activeTab === "patients" ? "tab tab-active" : "tab"}
+            onClick={() => setActiveTab("patients")}
+          >
+            Patients ({patients.length})
+          </button>
+          <button
+            type="button"
+            className={activeTab === "schedules" ? "tab tab-active" : "tab"}
+            onClick={() => setActiveTab("schedules")}
+          >
+            Schedules
           </button>
           <button
             type="button"
@@ -395,6 +625,7 @@ export const AdminDashboard = () => {
           </button>
         </div>
 
+        {/* Doctors Tab */}
         {activeTab === "doctors" &&
           (doctors.length === 0 ? (
             <p className="empty-state">No doctors added yet.</p>
@@ -431,6 +662,51 @@ export const AdminDashboard = () => {
             </div>
           ))}
 
+        {/* Patients Tab */}
+        {activeTab === "patients" &&
+          (patients.length === 0 ? (
+            <p className="empty-state">No patients registered yet.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Full Name</th>
+                    <th>DOB</th>
+                    <th>Gender</th>
+                    <th>Phone</th>
+                    <th>Address</th>
+                    <th>Emergency Contact</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {patients.map((p) => (
+                    <tr key={p.patientId}>
+                      <td>#{p.patientId}</td>
+                      <td className="cell-strong">{p.fullName}</td>
+                      <td>{p.dateOfBirth}</td>
+                      <td>{formatStatus(p.gender)}</td>
+                      <td>{p.phone || "—"}</td>
+                      <td>{p.address || "—"}</td>
+                      <td>
+                        {p.emergencyContactName || p.emergencyContactPhone
+                          ? `${p.emergencyContactName || ""} ${
+                              p.emergencyContactPhone || ""
+                            }`.trim()
+                          : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+
+        {/* Schedules Tab */}
+        {activeTab === "schedules" && <ScheduleManager doctors={doctors} />}
+
+        {/* Specializations Tab */}
         {activeTab === "specializations" &&
           (specializations.length === 0 ? (
             <p className="empty-state">No specializations added yet.</p>
@@ -457,87 +733,344 @@ export const AdminDashboard = () => {
             </div>
           ))}
 
-        {activeTab === "users" &&
-          (users.length === 0 ? (
-            <p className="empty-state">No users found.</p>
-          ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Username</th>
-                    <th>Email</th>
-                    <th>Roles</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map((u) => (
-                    <tr key={u.userId}>
-                      <td>#{u.userId}</td>
-                      <td className="cell-strong">{u.username}</td>
-                      <td>{u.email}</td>
-                      <td>
-                        <div className="action-row">
-                          {(u.roles || []).map((r) => (
-                            <span key={r} className="tag">
-                              {r}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td>
-                        <span
-                          className={`badge badge-${(u.accountStatus || "").toLowerCase()}`}
-                        >
-                          {formatStatus(u.accountStatus)}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {/* Users Tab */}
+        {activeTab === "users" && (
+          <div className="sub-section">
+            <div className="sub-panel">
+              <h3 className="sub-title">Create User Account</h3>
+              <form onSubmit={handleCreateUser} className="inline-form">
+                <div className="field">
+                  <label htmlFor="usr-name">Username</label>
+                  <input
+                    id="usr-name"
+                    name="username"
+                    placeholder="Username"
+                    value={userForm.username}
+                    onChange={handleUserFormChange}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="usr-email">Email</label>
+                  <input
+                    id="usr-email"
+                    name="email"
+                    type="email"
+                    placeholder="user@abchospital.org"
+                    value={userForm.email}
+                    onChange={handleUserFormChange}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="usr-pass">Password</label>
+                  <input
+                    id="usr-pass"
+                    name="password"
+                    type="password"
+                    placeholder="Password"
+                    value={userForm.password}
+                    onChange={handleUserFormChange}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="usr-role">Role</label>
+                  <select
+                    id="usr-role"
+                    name="role"
+                    value={userForm.role}
+                    onChange={handleUserFormChange}
+                  >
+                    <option value="ADMIN">ADMIN</option>
+                    <option value="DOCTOR">DOCTOR</option>
+                    <option value="PATIENT">PATIENT</option>
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submittingUser}
+                >
+                  {submittingUser ? "Creating..." : "Create User"}
+                </button>
+              </form>
             </div>
-          ))}
 
-        {activeTab === "appointments" &&
-          (appointments.length === 0 ? (
-            <p className="empty-state">No appointments recorded yet.</p>
-          ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Token #</th>
-                    <th>Patient</th>
-                    <th>Doctor</th>
-                    <th>Date</th>
-                    <th>Reason</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {appointments.map((appt) => (
-                    <tr key={appt.appointmentId}>
-                      <td className="cell-strong">#{appt.tokenNumber}</td>
-                      <td>{appt.patient?.fullName || appt.patientId}</td>
-                      <td>{appt.doctor?.fullName || appt.doctorId}</td>
-                      <td>{appt.appointmentDate}</td>
-                      <td>{appt.reason}</td>
-                      <td>
-                        <span
-                          className={`badge badge-${(appt.status || "").toLowerCase()}`}
-                        >
-                          {formatStatus(appt.status)}
-                        </span>
-                      </td>
+            {users.length === 0 ? (
+              <p className="empty-state">No users found.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Username</th>
+                      <th>Email</th>
+                      <th>Roles</th>
+                      <th>Status</th>
+                      <th>Manage</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {users.map((u) => {
+                      const isBusy = busyUserId === u.userId;
+                      const isSelf = u.userId === user.userId;
+                      const isActive = u.accountStatus === "ACTIVE";
+
+                      return (
+                        <tr key={u.userId}>
+                          <td>#{u.userId}</td>
+                          <td className="cell-strong">{u.username}</td>
+                          <td>{u.email}</td>
+                          <td>
+                            <div className="action-row">
+                              {(u.roles || []).map((r) => (
+                                <span key={r} className="tag">
+                                  {r}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              className={`badge badge-${(u.accountStatus || "").toLowerCase()}`}
+                            >
+                              {formatStatus(u.accountStatus)}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="action-row">
+                              <select
+                                className="select-sm"
+                                value={selectedRoles[u.userId] || "ADMIN"}
+                                onChange={(e) =>
+                                  setSelectedRoles((prev) => ({
+                                    ...prev,
+                                    [u.userId]: e.target.value,
+                                  }))
+                                }
+                              >
+                                <option value="ADMIN">ADMIN</option>
+                                <option value="DOCTOR">DOCTOR</option>
+                                <option value="PATIENT">PATIENT</option>
+                              </select>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                disabled={isBusy}
+                                onClick={() => handleAddRole(u.userId)}
+                              >
+                                Add Role
+                              </button>
+                              {isActive && !isSelf && (
+                                <button
+                                  type="button"
+                                  className="btn btn-danger-outline btn-sm"
+                                  disabled={isBusy}
+                                  onClick={() => handleDeactivateUser(u)}
+                                >
+                                  Deactivate
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Appointments Tab */}
+        {activeTab === "appointments" && (
+          <div className="sub-section">
+            <div className="sub-panel">
+              <h3 className="sub-title">Book Appointment for a Patient</h3>
+              <form onSubmit={handleAdminBookAppointment} className="form-grid-2">
+                <div className="field">
+                  <label htmlFor="adm-book-patient">Patient</label>
+                  <select
+                    id="adm-book-patient"
+                    value={bookPatientId}
+                    onChange={(e) => setBookPatientId(e.target.value)}
+                    required
+                  >
+                    <option value="">Select a patient</option>
+                    {patients.map((p) => (
+                      <option key={p.patientId} value={p.patientId}>
+                        {p.fullName} (#{p.patientId})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="adm-book-doctor">Doctor</label>
+                  <select
+                    id="adm-book-doctor"
+                    value={bookDoctorId}
+                    onChange={(e) => {
+                      setBookDoctorId(e.target.value);
+                      setQuota(null);
+                    }}
+                    required
+                  >
+                    <option value="">Select a doctor</option>
+                    {doctors.map((doc) => (
+                      <option key={doc.doctorId} value={doc.doctorId}>
+                        {doc.fullName} ({doc.specialization?.name || "General"})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="adm-book-date">Date</label>
+                  <input
+                    id="adm-book-date"
+                    type="date"
+                    min={today}
+                    value={bookDate}
+                    onChange={(e) => setBookDate(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="adm-book-reason">Reason</label>
+                  <input
+                    id="adm-book-reason"
+                    type="text"
+                    placeholder="Reason for visit"
+                    value={bookReason}
+                    onChange={(e) => setBookReason(e.target.value)}
+                    required
+                  />
+                </div>
+
+                {bookDoctorId && quota !== null && (
+                  <div className="form-grid-full">
+                    <div
+                      className={
+                        isUnavailable
+                          ? "quota-note quota-note-empty"
+                          : "quota-note"
+                      }
+                    >
+                      <span>Daily Token Quota for selected date</span>
+                      <strong>{isUnavailable ? "Unavailable" : quota}</strong>
+                    </div>
+                  </div>
+                )}
+
+                <div className="form-grid-full">
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={booking || isUnavailable}
+                  >
+                    {booking
+                      ? "Booking..."
+                      : isUnavailable
+                      ? "Doctor Unavailable"
+                      : "Book Appointment"}
+                  </button>
+                </div>
+              </form>
             </div>
-          ))}
+
+            {appointments.length === 0 ? (
+              <p className="empty-state">No appointments recorded yet.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Token #</th>
+                      <th>Patient</th>
+                      <th>Doctor</th>
+                      <th>Date</th>
+                      <th>Reason</th>
+                      <th>Status</th>
+                      <th>Modify</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {appointments.map((appt) => {
+                      const canModify =
+                        appt.status === "PENDING" || appt.status === "CONFIRMED";
+                      const isBusy = busyApptId === appt.appointmentId;
+
+                      return (
+                        <tr key={appt.appointmentId}>
+                          <td className="cell-strong">#{appt.tokenNumber}</td>
+                          <td>{appt.patient?.fullName || appt.patientId}</td>
+                          <td>{appt.doctor?.fullName || appt.doctorId}</td>
+                          <td>{appt.appointmentDate}</td>
+                          <td>{appt.reason}</td>
+                          <td>
+                            <span
+                              className={`badge badge-${(appt.status || "").toLowerCase()}`}
+                            >
+                              {formatStatus(appt.status)}
+                            </span>
+                            {appt.status === "CANCELLED" &&
+                              appt.cancellationReason && (
+                                <p className="small-note">
+                                  {appt.cancellationReason}
+                                </p>
+                              )}
+                          </td>
+                          <td>
+                            {canModify ? (
+                              <div className="action-row">
+                                <input
+                                  type="date"
+                                  className="date-input-sm"
+                                  min={today}
+                                  value={newDates[appt.appointmentId] || ""}
+                                  onChange={(e) =>
+                                    setNewDates((prev) => ({
+                                      ...prev,
+                                      [appt.appointmentId]: e.target.value,
+                                    }))
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    handleAdminReschedule(appt.appointmentId)
+                                  }
+                                >
+                                  Reschedule
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger-outline btn-sm"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    handleAdminCancel(appt.appointmentId)
+                                  }
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="muted-dash">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );

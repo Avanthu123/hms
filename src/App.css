@@ -323,6 +323,50 @@
   font-size: 14px;
 }
 
+.reason-input-sm {
+  width: 170px;
+  background-color: #ffffff;
+  border: 1px solid #b9ced0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 14px;
+  color: #173033;
+}
+
+.reason-input-sm:focus {
+  outline: none;
+  border-color: #146c78;
+}
+
+.select-sm {
+  background-color: #ffffff;
+  border: 1px solid #b9ced0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 14px;
+  color: #173033;
+}
+
+.select-sm:focus {
+  outline: none;
+  border-color: #146c78;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #4a666a;
+}
+
+.small-note {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #6c8588;
+}
+
 /* =========================================================
    Login & Register Pages
    ========================================================= */
@@ -665,6 +709,33 @@
 .tab-active {
   color: #146c78;
   border-bottom-color: #146c78;
+}
+
+/* =========================================================
+   Schedule Manager (inside Admin Dashboard)
+   ========================================================= */
+.sub-section {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.doctor-picker {
+  max-width: 380px;
+}
+
+.sub-panel {
+  border: 1px solid #d8e5e6;
+  border-radius: 6px;
+  padding: 18px;
+  background-color: #f8fbfb;
+}
+
+.sub-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #173033;
+  margin-bottom: 14px;
 }
 
 /* =========================================================

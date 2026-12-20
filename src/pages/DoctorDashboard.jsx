@@ -4,6 +4,7 @@ import {
   getDoctorByUserId,
   updateAppointmentStatus,
 } from "../api/hmsApi";
+import { ScheduleManager } from "../components/ScheduleManager";
 import { useAuth } from "../context/useAuth";
 import { formatStatus } from "../utils/date";
 
@@ -12,6 +13,8 @@ export const DoctorDashboard = () => {
 
   const [doctor, setDoctor] = useState(null);
   const [appointments, setAppointments] = useState([]);
+  const [activeTab, setActiveTab] = useState("appointments");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busyId, setBusyId] = useState(null);
@@ -140,6 +143,11 @@ export const DoctorDashboard = () => {
     return <span className="muted-dash">—</span>;
   };
 
+  const filteredAppointments =
+    statusFilter === "ALL"
+      ? appointments
+      : appointments.filter((appt) => appt.status === statusFilter);
+
   return (
     <div className="page">
       <div className="page-header">
@@ -157,45 +165,95 @@ export const DoctorDashboard = () => {
       {message && <div className="alert alert-success">{message}</div>}
 
       <section className="panel">
-        <div className="panel-header">
-          <h2 className="panel-title">My Appointments</h2>
+        <div className="tabs">
+          <button
+            type="button"
+            className={activeTab === "appointments" ? "tab tab-active" : "tab"}
+            onClick={() => setActiveTab("appointments")}
+          >
+            My Appointments ({appointments.length})
+          </button>
+          <button
+            type="button"
+            className={activeTab === "schedule" ? "tab tab-active" : "tab"}
+            onClick={() => setActiveTab("schedule")}
+          >
+            My Schedule & Leave
+          </button>
         </div>
-        {appointments.length === 0 ? (
-          <p className="empty-state">No appointments scheduled yet.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Token #</th>
-                  <th>Patient</th>
-                  <th>Date</th>
-                  <th>Reason</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {appointments.map((appt) => (
-                  <tr key={appt.appointmentId}>
-                    <td className="cell-strong">#{appt.tokenNumber}</td>
-                    <td>{appt.patient?.fullName || appt.patientId}</td>
-                    <td>{appt.appointmentDate}</td>
-                    <td>{appt.reason}</td>
-                    <td>
-                      <span
-                        className={`badge badge-${(appt.status || "").toLowerCase()}`}
-                      >
-                        {formatStatus(appt.status)}
-                      </span>
-                    </td>
-                    <td>{renderActions(appt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+
+        {activeTab === "appointments" && (
+          <div className="sub-section">
+            <div className="filter-row">
+              <label htmlFor="doc-status-filter">Filter by status:</label>
+              <select
+                id="doc-status-filter"
+                className="select-sm"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="ALL">All</option>
+                <option value="PENDING">Pending</option>
+                <option value="CONFIRMED">Confirmed</option>
+                <option value="IN_PROGRESS">In Progress</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="CANCELLED">Cancelled</option>
+                <option value="REJECTED">Rejected</option>
+                <option value="NO_SHOW">No Show</option>
+              </select>
+            </div>
+
+            {filteredAppointments.length === 0 ? (
+              <p className="empty-state">No appointments match this view.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Token #</th>
+                      <th>Patient</th>
+                      <th>Date</th>
+                      <th>Reason</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAppointments.map((appt) => (
+                      <tr key={appt.appointmentId}>
+                        <td className="cell-strong">#{appt.tokenNumber}</td>
+                        <td>{appt.patient?.fullName || appt.patientId}</td>
+                        <td>{appt.appointmentDate}</td>
+                        <td>{appt.reason}</td>
+                        <td>
+                          <span
+                            className={`badge badge-${(appt.status || "").toLowerCase()}`}
+                          >
+                            {formatStatus(appt.status)}
+                          </span>
+                          {appt.status === "CANCELLED" &&
+                            appt.cancellationReason && (
+                              <p className="small-note">
+                                {appt.cancellationReason}
+                              </p>
+                            )}
+                        </td>
+                        <td>{renderActions(appt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
+
+        {activeTab === "schedule" &&
+          (doctor ? (
+            <ScheduleManager fixedDoctorId={doctor.doctorId} />
+          ) : (
+            <p className="empty-state">Loading schedule...</p>
+          ))}
       </section>
     </div>
   );

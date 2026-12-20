@@ -53,10 +53,27 @@ export const getAllSpecializations = () => api.get("/specializations");
 export const addSpecialization = (name, description) =>
   api.post("/specializations", null, { params: { name, description } });
 
+export const getAllPatients = () => api.get("/patients");
 export const getPatientByUserId = (userId) => api.get(`/patients/by-user/${userId}`);
 export const getAllUsers = () => api.get("/users");
+export const createUser = (username, email, password, role) =>
+  api.post("/users", null, { params: { username, email, password, role } });
+export const addUserRole = (userId, role) =>
+  api.put(`/users/${userId}/roles`, null, { params: { role } });
+export const deactivateUser = (userId) =>
+  api.put(`/users/${userId}/deactivate`);
 
 export const getDoctorSchedules = (doctorId) => api.get(`/schedules/doctor/${doctorId}`);
+export const addDoctorSchedule = (doctorId, data) =>
+  api.post(`/schedules/doctor/${doctorId}`, data);
+export const deactivateDoctorSchedule = (scheduleId, doctorId) =>
+  api.put(`/schedules/${scheduleId}/deactivate`, null, {
+    params: { doctorId },
+  });
+export const getDoctorScheduleExceptions = (doctorId) =>
+  api.get(`/schedules/doctor/${doctorId}/exceptions`);
+export const addDoctorScheduleException = (doctorId, data) =>
+  api.post(`/schedules/doctor/${doctorId}/exceptions`, data);
 
 export const getAllAppointments = () => api.get("/appointments");
 export const getAppointmentsByPatient = (patientId) =>
